@@ -1,0 +1,27 @@
+# Build directories
+build/
+build-*/
+out/
+cmake-build-*/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.pyd
+*.so
+*.dylib
+.pytest_cache/
+
+# Node / UI
+ui/node_modules/
+ui/dist/
+ui/.vite/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.user
