@@ -1,0 +1,61 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(std430, binding = 0) readonly buffer TempBuf { vec4 temp_px[]; };
+layout(std430, binding = 1) readonly buffer OrigBuf { uint orig_px[]; };
+layout(std430, binding = 2) readonly buffer MaskBuf { uint mask_packed[]; };
+layout(std430, binding = 3) writeonly buffer DstBuf { uint dst_px[]; };
+layout(std430, binding = 4) readonly buffer KernelBuf { float weights[32]; };
+
+layout(push_constant) uniform Params {
+  int width;
+  int height;
+  int radius;
+  int has_mask;
+} pc;
+
+shared vec4 tile[16 + 30][16];
+
+vec4 unpack_u32(uint v) {
+  return vec4(float(v & 0xFFu), float((v >> 8) & 0xFFu), float((v >> 16) & 0xFFu), float((v >> 24) & 0xFFu));
+}
+
+uint pack_rgba(vec3 rgb, float a) {
+  uvec3 c = uvec3(clamp(round(rgb), vec3(0.0), vec3(255.0)));
+  uint ua = uint(clamp(round(a), 0.0, 255.0));
+  return c.r | (c.g << 8u) | (c.b << 16u) | (ua << 24u);
+}
+
+void main() {
+  int tx = int(gl_LocalInvocationID.x);
+  int ty = int(gl_LocalInvocationID.y);
+  int gx = int(gl_GlobalInvocationID.x);
+  int gy = int(gl_GlobalInvocationID.y);
+
+  if (gx < pc.width) {
+    int base_y = int(gl_WorkGroupID.y) * 16 - pc.radius;
+    int total_h = 16 + 2 * pc.radius;
+    for (int ly = ty; ly < total_h; ly += 16) {
+      int sy = clamp(base_y + ly, 0, pc.height - 1);
+      tile[ly][tx] = temp_px[sy * pc.width + gx];
+    }
+  }
+  barrier();
+
+  if (gx < pc.width && gy < pc.height) {
+    vec3 acc = vec3(0.0);
+    int c = ty + pc.radius;
+    for (int k = -pc.radius; k <= pc.radius; ++k) {
+      acc += tile[c + k][tx].rgb * weights[k + pc.radius];
+    }
+    int idx = gy * pc.width + gx;
+    vec4 orig = unpack_u32(orig_px[idx]);
+    if (pc.has_mask != 0) {
+      uint word = mask_packed[idx >> 2];
+      uint mbyte = (word >> ((idx & 3) * 8)) & 0xFFu;
+      float fg = float(mbyte) / 255.0;
+      acc = mix(acc, orig.rgb, fg);
+    }
+    dst_px[idx] = pack_rgba(acc, orig.a);
+  }
+}
