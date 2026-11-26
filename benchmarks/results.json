@@ -1,0 +1,331 @@
+{
+  "capabilities": [
+    {
+      "type": "cpu_naive",
+      "name": "Naive C++20",
+      "device_name": "AMD Ryzen 9 8940HX with Radeon Graphics",
+      "available": true
+    },
+    {
+      "type": "cpu_simd",
+      "name": "AVX2 + FMA + OpenMP",
+      "device_name": "AMD Ryzen 9 8940HX with Radeon Graphics",
+      "available": true
+    },
+    {
+      "type": "gpu_cuda",
+      "name": "NVIDIA CUDA",
+      "device_name": "NVIDIA GeForce RTX 5060 Laptop GPU",
+      "available": true
+    },
+    {
+      "type": "gpu_vulkan",
+      "name": "Vulkan Compute",
+      "device_name": "llvmpipe (LLVM 20.1.2, 256 bits)",
+      "available": true
+    }
+  ],
+  "results": [
+    {
+      "resolution": "1080p",
+      "filter": "GaussianBlur",
+      "backend": "Naive C++",
+      "ms_per_frame": 99.383,
+      "kernel_ms": 99.381,
+      "fps": 10.06,
+      "bandwidth_gbps": 0.19,
+      "speedup": 1.0
+    },
+    {
+      "resolution": "1080p",
+      "filter": "GaussianBlur",
+      "backend": "AVX2 SIMD",
+      "ms_per_frame": 1.604,
+      "kernel_ms": 1.604,
+      "fps": 623.37,
+      "bandwidth_gbps": 11.64,
+      "speedup": 61.96
+    },
+    {
+      "resolution": "1080p",
+      "filter": "GaussianBlur",
+      "backend": "CUDA",
+      "ms_per_frame": 2.055,
+      "kernel_ms": 0.451,
+      "fps": 486.58,
+      "bandwidth_gbps": 41.39,
+      "speedup": 48.36
+    },
+    {
+      "resolution": "1080p",
+      "filter": "GaussianBlur",
+      "backend": "Vulkan",
+      "ms_per_frame": 49.765,
+      "kernel_ms": 34.93,
+      "fps": 20.09,
+      "bandwidth_gbps": 0.53,
+      "speedup": 2.0
+    },
+    {
+      "resolution": "1080p",
+      "filter": "GaussianBlur",
+      "backend": "OpenCV",
+      "ms_per_frame": 46.992,
+      "kernel_ms": 46.992,
+      "fps": 21.28,
+      "bandwidth_gbps": 0.4,
+      "speedup": 2.11
+    },
+    {
+      "resolution": "1080p",
+      "filter": "Bilateral",
+      "backend": "Naive C++",
+      "ms_per_frame": 953.642,
+      "kernel_ms": 953.637,
+      "fps": 1.05,
+      "bandwidth_gbps": 0.02,
+      "speedup": 1.0
+    },
+    {
+      "resolution": "1080p",
+      "filter": "Bilateral",
+      "backend": "AVX2 SIMD",
+      "ms_per_frame": 7.931,
+      "kernel_ms": 7.928,
+      "fps": 126.08,
+      "bandwidth_gbps": 2.09,
+      "speedup": 120.24
+    },
+    {
+      "resolution": "1080p",
+      "filter": "Bilateral",
+      "backend": "CUDA",
+      "ms_per_frame": 1.98,
+      "kernel_ms": 0.765,
+      "fps": 505.06,
+      "bandwidth_gbps": 21.69,
+      "speedup": 481.64
+    },
+    {
+      "resolution": "1080p",
+      "filter": "Bilateral",
+      "backend": "Vulkan",
+      "ms_per_frame": 43.873,
+      "kernel_ms": 34.443,
+      "fps": 22.79,
+      "bandwidth_gbps": 0.48,
+      "speedup": 21.74
+    },
+    {
+      "resolution": "1080p",
+      "filter": "Bilateral",
+      "backend": "OpenCV",
+      "ms_per_frame": 4.692,
+      "kernel_ms": 4.692,
+      "fps": 213.12,
+      "bandwidth_gbps": 3.54,
+      "speedup": 203.25
+    },
+    {
+      "resolution": "1080p",
+      "filter": "ColorGrade",
+      "backend": "Naive C++",
+      "ms_per_frame": 58.296,
+      "kernel_ms": 58.291,
+      "fps": 17.15,
+      "bandwidth_gbps": 0.28,
+      "speedup": 1.0
+    },
+    {
+      "resolution": "1080p",
+      "filter": "ColorGrade",
+      "backend": "AVX2 SIMD",
+      "ms_per_frame": 1.762,
+      "kernel_ms": 1.762,
+      "fps": 567.49,
+      "bandwidth_gbps": 9.42,
+      "speedup": 33.09
+    },
+    {
+      "resolution": "1080p",
+      "filter": "ColorGrade",
+      "backend": "CUDA",
+      "ms_per_frame": 1.445,
+      "kernel_ms": 0.214,
+      "fps": 692.26,
+      "bandwidth_gbps": 77.52,
+      "speedup": 40.34
+    },
+    {
+      "resolution": "1080p",
+      "filter": "ColorGrade",
+      "backend": "Vulkan",
+      "ms_per_frame": 12.086,
+      "kernel_ms": 3.908,
+      "fps": 82.74,
+      "bandwidth_gbps": 4.24,
+      "speedup": 4.82
+    },
+    {
+      "resolution": "1080p",
+      "filter": "ColorGrade",
+      "backend": "OpenCV",
+      "ms_per_frame": 136.214,
+      "kernel_ms": 136.214,
+      "fps": 7.34,
+      "bandwidth_gbps": 0.12,
+      "speedup": 0.43
+    },
+    {
+      "resolution": "4K",
+      "filter": "GaussianBlur",
+      "backend": "Naive C++",
+      "ms_per_frame": 439.389,
+      "kernel_ms": 439.387,
+      "fps": 2.28,
+      "bandwidth_gbps": 0.17,
+      "speedup": 1.0
+    },
+    {
+      "resolution": "4K",
+      "filter": "GaussianBlur",
+      "backend": "AVX2 SIMD",
+      "ms_per_frame": 27.785,
+      "kernel_ms": 27.782,
+      "fps": 35.99,
+      "bandwidth_gbps": 2.69,
+      "speedup": 15.81
+    },
+    {
+      "resolution": "4K",
+      "filter": "GaussianBlur",
+      "backend": "CUDA",
+      "ms_per_frame": 7.1,
+      "kernel_ms": 1.333,
+      "fps": 140.84,
+      "bandwidth_gbps": 56.01,
+      "speedup": 61.89
+    },
+    {
+      "resolution": "4K",
+      "filter": "GaussianBlur",
+      "backend": "Vulkan",
+      "ms_per_frame": 105.564,
+      "kernel_ms": 85.401,
+      "fps": 9.47,
+      "bandwidth_gbps": 0.87,
+      "speedup": 4.16
+    },
+    {
+      "resolution": "4K",
+      "filter": "GaussianBlur",
+      "backend": "OpenCV",
+      "ms_per_frame": 147.041,
+      "kernel_ms": 147.041,
+      "fps": 6.8,
+      "bandwidth_gbps": 0.51,
+      "speedup": 2.99
+    },
+    {
+      "resolution": "4K",
+      "filter": "Bilateral",
+      "backend": "Naive C++",
+      "ms_per_frame": 3435.854,
+      "kernel_ms": 3435.852,
+      "fps": 0.29,
+      "bandwidth_gbps": 0.02,
+      "speedup": 1.0
+    },
+    {
+      "resolution": "4K",
+      "filter": "Bilateral",
+      "backend": "AVX2 SIMD",
+      "ms_per_frame": 28.739,
+      "kernel_ms": 28.738,
+      "fps": 34.8,
+      "bandwidth_gbps": 2.31,
+      "speedup": 119.55
+    },
+    {
+      "resolution": "4K",
+      "filter": "Bilateral",
+      "backend": "CUDA",
+      "ms_per_frame": 9.716,
+      "kernel_ms": 3.347,
+      "fps": 102.93,
+      "bandwidth_gbps": 19.82,
+      "speedup": 353.63
+    },
+    {
+      "resolution": "4K",
+      "filter": "Bilateral",
+      "backend": "Vulkan",
+      "ms_per_frame": 150.323,
+      "kernel_ms": 120.633,
+      "fps": 6.65,
+      "bandwidth_gbps": 0.55,
+      "speedup": 22.86
+    },
+    {
+      "resolution": "4K",
+      "filter": "Bilateral",
+      "backend": "OpenCV",
+      "ms_per_frame": 20.349,
+      "kernel_ms": 20.349,
+      "fps": 49.14,
+      "bandwidth_gbps": 3.26,
+      "speedup": 168.85
+    },
+    {
+      "resolution": "4K",
+      "filter": "ColorGrade",
+      "backend": "Naive C++",
+      "ms_per_frame": 222.226,
+      "kernel_ms": 222.222,
+      "fps": 4.5,
+      "bandwidth_gbps": 0.3,
+      "speedup": 1.0
+    },
+    {
+      "resolution": "4K",
+      "filter": "ColorGrade",
+      "backend": "AVX2 SIMD",
+      "ms_per_frame": 6.01,
+      "kernel_ms": 6.009,
+      "fps": 166.38,
+      "bandwidth_gbps": 11.04,
+      "speedup": 36.98
+    },
+    {
+      "resolution": "4K",
+      "filter": "ColorGrade",
+      "backend": "CUDA",
+      "ms_per_frame": 5.322,
+      "kernel_ms": 0.615,
+      "fps": 187.9,
+      "bandwidth_gbps": 107.89,
+      "speedup": 41.76
+    },
+    {
+      "resolution": "4K",
+      "filter": "ColorGrade",
+      "backend": "Vulkan",
+      "ms_per_frame": 28.844,
+      "kernel_ms": 10.799,
+      "fps": 34.67,
+      "bandwidth_gbps": 6.14,
+      "speedup": 7.7
+    },
+    {
+      "resolution": "4K",
+      "filter": "ColorGrade",
+      "backend": "OpenCV",
+      "ms_per_frame": 581.847,
+      "kernel_ms": 581.847,
+      "fps": 1.72,
+      "bandwidth_gbps": 0.11,
+      "speedup": 0.38
+    }
+  ],
+  "markdown": "### Reproducible Hardware Benchmark Results\n\n- **Host**: `Linux x86_64` | **Python**: `3.12.3`\n- **Naive C++20**: `AMD Ryzen 9 8940HX with Radeon Graphics`\n- **AVX2 + FMA + OpenMP**: `AMD Ryzen 9 8940HX with Radeon Graphics`\n- **NVIDIA CUDA**: `NVIDIA GeForce RTX 5060 Laptop GPU`\n- **Vulkan Compute**: `llvmpipe (LLVM 20.1.2, 256 bits)`\n- **OpenCV Baseline**: `cv2 4.6.0`\n\n| Resolution | Filter | Backend | Time (ms/frame) | Kernel (ms) | Bandwidth (GB/s) | Throughput (FPS) | Speedup vs Naive |\n|---|---|---|---:|---:|---:|---:|---:|\n| 1080p | GaussianBlur | Naive C++ | 99.383 | 99.381 | 0.19 | 10.06 | 1.00x |\n| 1080p | GaussianBlur | AVX2 SIMD | 1.604 | 1.604 | 11.64 | 623.37 | 61.96x |\n| 1080p | GaussianBlur | CUDA | 2.055 | 0.451 | 41.39 | 486.58 | 48.36x |\n| 1080p | GaussianBlur | Vulkan | 49.765 | 34.930 | 0.53 | 20.09 | 2.00x |\n| 1080p | GaussianBlur | OpenCV | 46.992 | 46.992 | 0.40 | 21.28 | 2.11x |\n| 1080p | Bilateral | Naive C++ | 953.642 | 953.637 | 0.02 | 1.05 | 1.00x |\n| 1080p | Bilateral | AVX2 SIMD | 7.931 | 7.928 | 2.09 | 126.08 | 120.24x |\n| 1080p | Bilateral | CUDA | 1.980 | 0.765 | 21.69 | 505.06 | 481.64x |\n| 1080p | Bilateral | Vulkan | 43.873 | 34.443 | 0.48 | 22.79 | 21.74x |\n| 1080p | Bilateral | OpenCV | 4.692 | 4.692 | 3.54 | 213.12 | 203.25x |\n| 1080p | ColorGrade | Naive C++ | 58.296 | 58.291 | 0.28 | 17.15 | 1.00x |\n| 1080p | ColorGrade | AVX2 SIMD | 1.762 | 1.762 | 9.42 | 567.49 | 33.09x |\n| 1080p | ColorGrade | CUDA | 1.445 | 0.214 | 77.52 | 692.26 | 40.34x |\n| 1080p | ColorGrade | Vulkan | 12.086 | 3.908 | 4.24 | 82.74 | 4.82x |\n| 1080p | ColorGrade | OpenCV | 136.214 | 136.214 | 0.12 | 7.34 | 0.43x |\n| 4K | GaussianBlur | Naive C++ | 439.389 | 439.387 | 0.17 | 2.28 | 1.00x |\n| 4K | GaussianBlur | AVX2 SIMD | 27.785 | 27.782 | 2.69 | 35.99 | 15.81x |\n| 4K | GaussianBlur | CUDA | 7.100 | 1.333 | 56.01 | 140.84 | 61.89x |\n| 4K | GaussianBlur | Vulkan | 105.564 | 85.401 | 0.87 | 9.47 | 4.16x |\n| 4K | GaussianBlur | OpenCV | 147.041 | 147.041 | 0.51 | 6.80 | 2.99x |\n| 4K | Bilateral | Naive C++ | 3435.854 | 3435.852 | 0.02 | 0.29 | 1.00x |\n| 4K | Bilateral | AVX2 SIMD | 28.739 | 28.738 | 2.31 | 34.80 | 119.55x |\n| 4K | Bilateral | CUDA | 9.716 | 3.347 | 19.82 | 102.93 | 353.63x |\n| 4K | Bilateral | Vulkan | 150.323 | 120.633 | 0.55 | 6.65 | 22.86x |\n| 4K | Bilateral | OpenCV | 20.349 | 20.349 | 3.26 | 49.14 | 168.85x |\n| 4K | ColorGrade | Naive C++ | 222.226 | 222.222 | 0.30 | 4.50 | 1.00x |\n| 4K | ColorGrade | AVX2 SIMD | 6.010 | 6.009 | 11.04 | 166.38 | 36.98x |\n| 4K | ColorGrade | CUDA | 5.322 | 0.615 | 107.89 | 187.90 | 41.76x |\n| 4K | ColorGrade | Vulkan | 28.844 | 10.799 | 6.14 | 34.67 | 7.70x |\n| 4K | ColorGrade | OpenCV | 581.847 | 581.847 | 0.11 | 1.72 | 0.38x |\n"
+}
