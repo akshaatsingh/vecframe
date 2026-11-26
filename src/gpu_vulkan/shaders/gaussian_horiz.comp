@@ -1,0 +1,44 @@
+#version 450
+layout(local_size_x = 32, local_size_y = 8, local_size_z = 1) in;
+
+layout(std430, binding = 0) readonly buffer SrcBuf { uint src_px[]; };
+layout(std430, binding = 1) writeonly buffer TempBuf { vec4 temp_px[]; };
+layout(std430, binding = 2) readonly buffer KernelBuf { float weights[32]; };
+
+layout(push_constant) uniform Params {
+  int width;
+  int height;
+  int radius;
+} pc;
+
+shared vec4 tile[8][32 + 30];
+
+vec4 unpack_u32(uint v) {
+  return vec4(float(v & 0xFFu), float((v >> 8) & 0xFFu), float((v >> 16) & 0xFFu), float((v >> 24) & 0xFFu));
+}
+
+void main() {
+  int tx = int(gl_LocalInvocationID.x);
+  int ty = int(gl_LocalInvocationID.y);
+  int gx = int(gl_GlobalInvocationID.x);
+  int gy = int(gl_GlobalInvocationID.y);
+
+  if (gy < pc.height) {
+    int base_x = int(gl_WorkGroupID.x) * 32 - pc.radius;
+    int total_w = 32 + 2 * pc.radius;
+    for (int lx = tx; lx < total_w; lx += 32) {
+      int sx = clamp(base_x + lx, 0, pc.width - 1);
+      tile[ty][lx] = unpack_u32(src_px[gy * pc.width + sx]);
+    }
+  }
+  barrier();
+
+  if (gx < pc.width && gy < pc.height) {
+    vec3 acc = vec3(0.0);
+    int c = tx + pc.radius;
+    for (int k = -pc.radius; k <= pc.radius; ++k) {
+      acc += tile[ty][c + k].rgb * weights[k + pc.radius];
+    }
+    temp_px[gy * pc.width + gx] = vec4(acc, tile[ty][c].a);
+  }
+}

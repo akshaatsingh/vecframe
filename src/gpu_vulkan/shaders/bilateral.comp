@@ -1,0 +1,68 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(std430, binding = 0) readonly buffer SrcBuf { uint src_px[]; };
+layout(std430, binding = 1) writeonly buffer DstBuf { uint dst_px[]; };
+layout(std430, binding = 2) readonly buffer SpatialBuf { float spatial_lut[]; };
+
+layout(push_constant) uniform Params {
+  int width;
+  int height;
+  int radius;
+  float inv_2sc2;
+} pc;
+
+shared uvec4 patch_tile[16 + 24][16 + 24];
+
+uvec4 unpack_u32_u(uint v) {
+  return uvec4(v & 0xFFu, (v >> 8u) & 0xFFu, (v >> 16u) & 0xFFu, (v >> 24u) & 0xFFu);
+}
+
+uint pack_rgba(vec3 rgb, uint a) {
+  uvec3 c = uvec3(clamp(round(rgb), vec3(0.0), vec3(255.0)));
+  return c.r | (c.g << 8u) | (c.b << 16u) | (a << 24u);
+}
+
+void main() {
+  int tx = int(gl_LocalInvocationID.x);
+  int ty = int(gl_LocalInvocationID.y);
+  int gx = int(gl_GlobalInvocationID.x);
+  int gy = int(gl_GlobalInvocationID.y);
+
+  int tile_x0 = int(gl_WorkGroupID.x) * 16 - pc.radius;
+  int tile_y0 = int(gl_WorkGroupID.y) * 16 - pc.radius;
+  int patch_w = 16 + 2 * pc.radius;
+  int patch_h = 16 + 2 * pc.radius;
+
+  for (int ly = ty; ly < patch_h; ly += 16) {
+    int sy = clamp(tile_y0 + ly, 0, pc.height - 1);
+    int row_base = sy * pc.width;
+    for (int lx = tx; lx < patch_w; lx += 16) {
+      int sx = clamp(tile_x0 + lx, 0, pc.width - 1);
+      patch_tile[ly][lx] = unpack_u32_u(src_px[row_base + sx]);
+    }
+  }
+  barrier();
+
+  if (gx < pc.width && gy < pc.height) {
+    uvec4 center = patch_tile[ty + pc.radius][tx + pc.radius];
+    vec3 c = vec3(center.rgb);
+    vec3 sum = vec3(0.0);
+    float w_sum = 0.0;
+    int ksize = 2 * pc.radius + 1;
+
+    for (int dy = -pc.radius; dy <= pc.radius; ++dy) {
+      int sp_row = (dy + pc.radius) * ksize;
+      for (int dx = -pc.radius; dx <= pc.radius; ++dx) {
+        vec3 p = vec3(patch_tile[ty + pc.radius + dy][tx + pc.radius + dx].rgb);
+        vec3 d = p - c;
+        float dist2 = dot(d, d);
+        float wt = spatial_lut[sp_row + (dx + pc.radius)] * exp(-dist2 * pc.inv_2sc2);
+        sum += p * wt;
+        w_sum += wt;
+      }
+    }
+    float inv_w = w_sum > 1e-7 ? (1.0 / w_sum) : 1.0;
+    dst_px[gy * pc.width + gx] = pack_rgba(sum * inv_w, center.a);
+  }
+}
