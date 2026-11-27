@@ -90,7 +90,7 @@ void BM_ColorGrade(benchmark::State& state, BackendType btype, int32_t w, int32_
   auto backend = create_backend(btype);
   BenchBuffers bufs(w, h);
   auto lut = std::make_shared<Lut3D>(Lut3D::preset("cinematic_teal_orange"));
-  ColorGradeParams params{0.9f, 0.1f, 1.05f, true, lut, true};
+  ColorGradeParams params{0.9f, 0.1f, 1.05f, 1.0f, 0.0f, true, lut, true};
   backend->color_grade(bufs.src, bufs.dst, params);  // warmup
 
   double total_kernel_ms = 0.0;

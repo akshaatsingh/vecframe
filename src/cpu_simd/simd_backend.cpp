@@ -467,6 +467,11 @@ void SimdCpuBackend::color_grade(const FrameView& src, FrameView& dst,
     } else {
       const float exp_mul = std::exp2(params.exposure);
       const float contrast = params.contrast;
+      const float saturation = std::clamp(params.saturation, 0.0f, 2.0f);
+      const float temperature = std::clamp(params.temperature, -1.0f, 1.0f);
+      const float temp_r = 1.0f + 0.12f * temperature;
+      const float temp_b = 1.0f - 0.12f * temperature;
+      const bool has_sat = std::abs(saturation - 1.0f) > 1e-5f;
       const float intensity = clamp01_scalar(params.intensity);
       const bool has_lut = params.lut && params.lut->is_valid();
       const Lut3D* lut = has_lut ? params.lut.get() : nullptr;
@@ -484,6 +489,12 @@ void SimdCpuBackend::color_grade(const FrameView& src, FrameView& dst,
       const __m256 half = _mm256_set1_ps(0.5f);
       const __m256 v_exp = _mm256_set1_ps(exp_mul);
       const __m256 v_con = _mm256_set1_ps(contrast);
+      const __m256 v_sat = _mm256_set1_ps(saturation);
+      const __m256 v_tr = _mm256_set1_ps(temp_r);
+      const __m256 v_tb = _mm256_set1_ps(temp_b);
+      const __m256 v_lw_r = _mm256_set1_ps(0.2126f);
+      const __m256 v_lw_g = _mm256_set1_ps(0.7152f);
+      const __m256 v_lw_b = _mm256_set1_ps(0.0722f);
       const __m256 v_int = _mm256_set1_ps(intensity);
 
       const __m256 aces_a = _mm256_set1_ps(2.51f);
@@ -536,15 +547,26 @@ void SimdCpuBackend::color_grade(const FrameView& src, FrameView& dst,
           const __m256 orig_g = ch1;
           const __m256 orig_b = is_bgra ? ch0 : ch2;
 
-          auto apply_grade = [&](__m256 v) {
+          auto apply_grade = [&](__m256 v, __m256 t_mul) {
             v = _mm256_fmsub_ps(v, v_exp, half);
-            v = _mm256_fmadd_ps(v, v_con, half);
+            v = _mm256_mul_ps(_mm256_fmadd_ps(v, v_con, half), t_mul);
             return _mm256_min_ps(one, _mm256_max_ps(zero, v));
           };
 
-          __m256 r = apply_grade(orig_r);
-          __m256 g = apply_grade(orig_g);
-          __m256 b = apply_grade(orig_b);
+          __m256 r = apply_grade(orig_r, v_tr);
+          __m256 g = apply_grade(orig_g, one);
+          __m256 b = apply_grade(orig_b, v_tb);
+
+          if (has_sat) {
+            const __m256 luma =
+                _mm256_fmadd_ps(r, v_lw_r, _mm256_fmadd_ps(g, v_lw_g, _mm256_mul_ps(b, v_lw_b)));
+            r = _mm256_min_ps(
+                one, _mm256_max_ps(zero, _mm256_fmadd_ps(_mm256_sub_ps(r, luma), v_sat, luma)));
+            g = _mm256_min_ps(
+                one, _mm256_max_ps(zero, _mm256_fmadd_ps(_mm256_sub_ps(g, luma), v_sat, luma)));
+            b = _mm256_min_ps(
+                one, _mm256_max_ps(zero, _mm256_fmadd_ps(_mm256_sub_ps(b, luma), v_sat, luma)));
+          }
 
           if (params.aces_tonemap) {
             auto aces_v = [&](__m256 v) {
@@ -650,9 +672,15 @@ void SimdCpuBackend::color_grade(const FrameView& src, FrameView& dst,
           const float orig_g = static_cast<float>(sp[idx_g]) * (1.0f / 255.0f);
           const float orig_b = static_cast<float>(sp[idx_b]) * (1.0f / 255.0f);
 
-          float r = clamp01_scalar((orig_r * exp_mul - 0.5f) * contrast + 0.5f);
+          float r = clamp01_scalar(((orig_r * exp_mul - 0.5f) * contrast + 0.5f) * temp_r);
           float g = clamp01_scalar((orig_g * exp_mul - 0.5f) * contrast + 0.5f);
-          float b = clamp01_scalar((orig_b * exp_mul - 0.5f) * contrast + 0.5f);
+          float b = clamp01_scalar(((orig_b * exp_mul - 0.5f) * contrast + 0.5f) * temp_b);
+          if (has_sat) {
+            const float luma = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+            r = clamp01_scalar(luma + (r - luma) * saturation);
+            g = clamp01_scalar(luma + (g - luma) * saturation);
+            b = clamp01_scalar(luma + (b - luma) * saturation);
+          }
           if (params.aces_tonemap) {
             r = aces_scalar(r);
             g = aces_scalar(g);
@@ -717,6 +745,123 @@ void SimdCpuBackend::color_grade(const FrameView& src, FrameView& dst,
 
   if (metrics) {
     metrics->stage_name = "ColorGrade3DLUT";
+    metrics->kernel_ms = elapsed_ms;
+    metrics->total_ms = elapsed_ms;
+    const uint64_t frame_bytes = src.active_byte_size();
+    metrics->bytes_read = frame_bytes;
+    metrics->bytes_written = frame_bytes;
+  }
+}
+
+void SimdCpuBackend::enhance(const FrameView& src, FrameView& dst, const EnhanceParams& params,
+                             StageMetrics* metrics) {
+  if (!src.is_valid() || !dst.is_valid() || src.width != dst.width || src.height != dst.height ||
+      src.format != dst.format) {
+    throw std::invalid_argument("SimdCpuBackend::enhance: invalid FrameView");
+  }
+
+  double elapsed_ms = 0.0;
+  {
+    ScopedCpuTimer timer(elapsed_ms);
+
+    const int32_t w = src.width;
+    const int32_t h = src.height;
+    const float sharpen = std::clamp(params.sharpen, 0.0f, 1.5f);
+    const float vignette = std::clamp(params.vignette, 0.0f, 1.0f);
+
+    if (!params.enabled || (sharpen <= 1e-5f && vignette <= 1e-5f)) {
+      for (int32_t y = 0; y < h; ++y) {
+        std::memcpy(dst.row_ptr(y), src.const_row_ptr(y), src.row_bytes());
+      }
+    } else {
+      const float inv_w = 2.0f / static_cast<float>(w);
+      const float inv_h = 2.0f / static_cast<float>(h);
+      const __m256i mask_ff = _mm256_set1_epi32(0xFF);
+      const __m256 zero = _mm256_setzero_ps();
+      const __m256 v255 = _mm256_set1_ps(255.0f);
+      const __m256 v_quarter = _mm256_set1_ps(0.25f);
+      const __m256 v_sharp = _mm256_set1_ps(sharpen);
+      const __m256 v_vig_coeff = _mm256_set1_ps(vignette * 0.45f);
+      const __m256 one = _mm256_set1_ps(1.0f);
+      const __m256 v_inv_w = _mm256_set1_ps(inv_w);
+      const __m256 v_x_offsets = _mm256_setr_ps(0.5f, 1.5f, 2.5f, 3.5f, 4.5f, 5.5f, 6.5f, 7.5f);
+
+#pragma omp parallel for schedule(static)
+      for (int32_t y = 0; y < h; ++y) {
+        const int32_t ym = std::max(0, y - 1);
+        const int32_t yp = std::min(h - 1, y + 1);
+        const uint8_t* row_t = src.const_row_ptr(ym);
+        const uint8_t* row_c = src.const_row_ptr(y);
+        const uint8_t* row_b = src.const_row_ptr(yp);
+        uint8_t* dst_row = dst.row_ptr(y);
+
+        const float ny = (static_cast<float>(y) + 0.5f) * inv_h - 1.0f;
+        const __m256 v_ny2 = _mm256_set1_ps(ny * ny);
+
+        auto scalar_px = [&](int32_t x) {
+          const int32_t xm = std::max(0, x - 1);
+          const int32_t xp = std::min(w - 1, x + 1);
+          const float nx = (static_cast<float>(x) + 0.5f) * inv_w - 1.0f;
+          const float vig = std::max(0.0f, 1.0f - vignette * 0.45f * (nx * nx + ny * ny));
+          for (int c = 0; c < 3; ++c) {
+            const float ctr = static_cast<float>(row_c[x * 4 + c]);
+            const float blur4 =
+                0.25f *
+                (static_cast<float>(row_c[xm * 4 + c]) + static_cast<float>(row_c[xp * 4 + c]) +
+                 static_cast<float>(row_t[x * 4 + c]) + static_cast<float>(row_b[x * 4 + c]));
+            const float s = std::clamp(ctr + sharpen * (ctr - blur4), 0.0f, 255.0f);
+            dst_row[x * 4 + c] = clamp_u8_scalar(s * vig);
+          }
+          dst_row[x * 4 + 3] = row_c[x * 4 + 3];
+        };
+
+        if (w > 0)
+          scalar_px(0);
+        int32_t x = 1;
+        for (; x + 8 <= w - 1; x += 8) {
+          const __m256i pc = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row_c + x * 4));
+          const __m256i pl =
+              _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row_c + (x - 1) * 4));
+          const __m256i pr =
+              _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row_c + (x + 1) * 4));
+          const __m256i pt = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row_t + x * 4));
+          const __m256i pb = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row_b + x * 4));
+
+          const __m256 vx = _mm256_add_ps(_mm256_set1_ps(static_cast<float>(x)), v_x_offsets);
+          const __m256 nx = _mm256_fmsub_ps(vx, v_inv_w, one);
+          const __m256 dist2 = _mm256_fmadd_ps(nx, nx, v_ny2);
+          const __m256 vig = _mm256_max_ps(zero, _mm256_fnmadd_ps(v_vig_coeff, dist2, one));
+
+          auto proc_ch = [&](int shift) {
+            auto extr = [&](__m256i v) {
+              if (shift == 0)
+                return _mm256_cvtepi32_ps(_mm256_and_si256(v, mask_ff));
+              return _mm256_cvtepi32_ps(_mm256_and_si256(_mm256_srli_epi32(v, shift), mask_ff));
+            };
+            const __m256 c = extr(pc);
+            const __m256 sum4 =
+                _mm256_add_ps(_mm256_add_ps(extr(pl), extr(pr)), _mm256_add_ps(extr(pt), extr(pb)));
+            const __m256 blur4 = _mm256_mul_ps(sum4, v_quarter);
+            const __m256 sharp = _mm256_min_ps(
+                v255, _mm256_max_ps(zero, _mm256_fmadd_ps(_mm256_sub_ps(c, blur4), v_sharp, c)));
+            return _mm256_mul_ps(sharp, vig);
+          };
+
+          const __m256 out0 = proc_ch(0);
+          const __m256 out1 = proc_ch(8);
+          const __m256 out2 = proc_ch(16);
+          const __m256i packed = pack_rgb_with_alpha(out0, out1, out2, pc);
+          _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_row + x * 4), packed);
+        }
+        for (; x < w; ++x) {
+          scalar_px(x);
+        }
+      }
+    }
+  }
+
+  if (metrics) {
+    metrics->stage_name = "Enhance";
     metrics->kernel_ms = elapsed_ms;
     metrics->total_ms = elapsed_ms;
     const uint64_t frame_bytes = src.active_byte_size();

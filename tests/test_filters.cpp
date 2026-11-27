@@ -252,8 +252,8 @@ TEST(CrossBackendAccuracyTest, AllAvailableBackendsMatchReference) {
       EXPECT_LE(g_err.max_abs_err, 1) << cap.name << " Gaussian " << w << "x" << h;
       EXPECT_EQ(g_err.alpha_max_err, 0) << cap.name << " Gaussian alpha " << w << "x" << h;
 
-      // 2. Color Grade (3D LUT + ACES + exposure)
-      ColorGradeParams cparams{0.85f, 0.2f, 1.08f, true, teal_lut, true};
+      // 2. Color Grade (3D LUT + ACES + exposure + saturation + temperature)
+      ColorGradeParams cparams{0.85f, 0.2f, 1.08f, 1.2f, 0.25f, true, teal_lut, true};
       naive->color_grade(src, ref, cparams);
       backend->color_grade(src, dst, cparams);
       auto c_err = compare_frames(ref, dst);
@@ -261,7 +261,16 @@ TEST(CrossBackendAccuracyTest, AllAvailableBackendsMatchReference) {
       EXPECT_LE(c_err.max_abs_err, 1) << cap.name << " ColorGrade " << w << "x" << h;
       EXPECT_EQ(c_err.alpha_max_err, 0) << cap.name << " ColorGrade alpha " << w << "x" << h;
 
-      // 3. Bilateral Filter (odd, 720p, 1080p; 4K covered in benchmarks)
+      // 3. Enhance (3x3 Unsharp Mask + Studio Vignette)
+      EnhanceParams eparams{0.45f, 0.35f, true};
+      naive->enhance(src, ref, eparams);
+      backend->enhance(src, dst, eparams);
+      auto e_err = compare_frames(ref, dst);
+      EXPECT_GT(e_err.psnr_db, 50.0) << cap.name << " Enhance " << w << "x" << h;
+      EXPECT_LE(e_err.max_abs_err, 1) << cap.name << " Enhance " << w << "x" << h;
+      EXPECT_EQ(e_err.alpha_max_err, 0) << cap.name << " Enhance alpha " << w << "x" << h;
+
+      // 4. Bilateral Filter (odd, 720p, 1080p; 4K covered in benchmarks)
       if (w <= 1920) {
         BilateralParams bparams{3, 3.0f, 25.0f, true};
         naive->bilateral_filter(src, ref, bparams);

@@ -11,6 +11,7 @@ SHADERS = [
     ("kGaussVert", "gaussian_vert.comp"),
     ("kBilateral", "bilateral.comp"),
     ("kColorGrade", "color_grade.comp"),
+    ("kEnhance", "enhance.comp"),
 ]
 
 

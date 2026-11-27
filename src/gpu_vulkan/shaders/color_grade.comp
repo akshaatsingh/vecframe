@@ -14,6 +14,9 @@ layout(push_constant) uniform Params {
   int lut_size;
   float exp_mul;
   float contrast;
+  float saturation;
+  float temp_r;
+  float temp_b;
   float intensity;
   float dom_min_r;
   float dom_min_g;
@@ -45,7 +48,11 @@ void main() {
   uint alpha = (v >> 24u) & 0xFFu;
 
   vec3 orig = (pc.is_bgra != 0) ? vec3(c2, c1, c0) : vec3(c0, c1, c2);
-  vec3 col = clamp((orig * pc.exp_mul - 0.5) * pc.contrast + 0.5, 0.0, 1.0);
+  vec3 col = clamp(((orig * pc.exp_mul - 0.5) * pc.contrast + 0.5) * vec3(pc.temp_r, 1.0, pc.temp_b), 0.0, 1.0);
+  if (abs(pc.saturation - 1.0) > 1e-5) {
+    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = clamp(mix(vec3(luma), col, pc.saturation), 0.0, 1.0);
+  }
   if (pc.aces != 0) {
     col = aces_filmic(col);
   }

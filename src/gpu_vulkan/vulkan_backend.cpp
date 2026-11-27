@@ -272,6 +272,9 @@ struct PushColorGrade {
   int32_t lut_size;
   float exp_mul;
   float contrast;
+  float saturation;
+  float temp_r;
+  float temp_b;
   float intensity;
   float dom_min_r;
   float dom_min_g;
@@ -279,6 +282,13 @@ struct PushColorGrade {
   float dom_inv_r;
   float dom_inv_g;
   float dom_inv_b;
+};
+
+struct PushEnhance {
+  int32_t width;
+  int32_t height;
+  float sharpen;
+  float vignette;
 };
 
 class VulkanBackend final : public IFilterBackend {
@@ -395,6 +405,7 @@ class VulkanBackend final : public IFilterBackend {
     destroy_pipe(pipe_gauss_v_);
     destroy_pipe(pipe_bilat_);
     destroy_pipe(pipe_grade_);
+    destroy_pipe(pipe_enhance_);
 
     if (desc_pool_)
       vk_.DestroyDescriptorPool(device_, desc_pool_, nullptr);
@@ -459,6 +470,20 @@ class VulkanBackend final : public IFilterBackend {
     auto tel = run_pipeline(src, dst, MaskView{}, {FilterStage::color_grade(params)});
     if (metrics) {
       metrics->stage_name = "ColorGrade3DLUT";
+      metrics->h2d_ms = tel.h2d_ms;
+      metrics->kernel_ms = tel.kernel_ms;
+      metrics->d2h_ms = tel.d2h_ms;
+      metrics->total_ms = tel.total_ms;
+      metrics->bytes_read = src.active_byte_size();
+      metrics->bytes_written = dst.active_byte_size();
+    }
+  }
+
+  void enhance(const FrameView& src, FrameView& dst, const EnhanceParams& params,
+               StageMetrics* metrics) override {
+    auto tel = run_pipeline(src, dst, MaskView{}, {FilterStage::enhance(params)});
+    if (metrics) {
+      metrics->stage_name = "Enhance";
       metrics->h2d_ms = tel.h2d_ms;
       metrics->kernel_ms = tel.kernel_ms;
       metrics->d2h_ms = tel.d2h_ms;
@@ -772,6 +797,8 @@ class VulkanBackend final : public IFilterBackend {
               sizeof(PushBilateral));
     make_pipe(pipe_grade_, vulkan_spv::kColorGrade.data(), vulkan_spv::kColorGrade.size(), 3,
               sizeof(PushColorGrade));
+    make_pipe(pipe_enhance_, vulkan_spv::kEnhance.data(), vulkan_spv::kEnhance.size(), 2,
+              sizeof(PushEnhance));
   }
 
   void update_desc(VkDescriptorSet set, const std::vector<VkBuffer>& bufs) {
@@ -876,8 +903,12 @@ class VulkanBackend final : public IFilterBackend {
         pc.aces = p.aces_tonemap ? 1 : 0;
         pc.has_lut = lut ? 1 : 0;
         pc.lut_size = lut ? lut->size : 2;
+        const float temperature = std::clamp(p.temperature, -1.0f, 1.0f);
         pc.exp_mul = std::exp2(p.exposure);
         pc.contrast = p.contrast;
+        pc.saturation = std::clamp(p.saturation, 0.0f, 2.0f);
+        pc.temp_r = 1.0f + 0.12f * temperature;
+        pc.temp_b = 1.0f - 0.12f * temperature;
         pc.intensity = std::clamp(p.intensity, 0.0f, 1.0f);
         pc.dom_min_r = lut ? lut->domain_min[0] : 0.0f;
         pc.dom_min_g = lut ? lut->domain_min[1] : 0.0f;
@@ -893,6 +924,25 @@ class VulkanBackend final : public IFilterBackend {
         vk_.CmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_COMPUTE, pipe_grade_.layout, 0, 1,
                                   &pipe_grade_.set, 0, nullptr);
         vk_.CmdPushConstants(cmd_, pipe_grade_.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc),
+                             &pc);
+        vk_.CmdDispatch(cmd_, (w + 15) / 16, (h + 15) / 16, 1);
+        break;
+      }
+      case FilterType::ENHANCE: {
+        const auto& p = std::get<EnhanceParams>(stage.params);
+        const float sharpen = std::clamp(p.sharpen, 0.0f, 1.5f);
+        const float vignette = std::clamp(p.vignette, 0.0f, 1.0f);
+        if (sharpen <= 1e-5f && vignette <= 1e-5f) {
+          VkBufferCopy cpy{0, 0, static_cast<VkDeviceSize>(w) * h * 4u};
+          vk_.CmdCopyBuffer(cmd_, b_in, b_out, 1, &cpy);
+          return;
+        }
+        update_desc(pipe_enhance_.set, {b_in, b_out});
+        PushEnhance pc{w, h, sharpen, vignette};
+        vk_.CmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_COMPUTE, pipe_enhance_.pipeline);
+        vk_.CmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_COMPUTE, pipe_enhance_.layout, 0, 1,
+                                  &pipe_enhance_.set, 0, nullptr);
+        vk_.CmdPushConstants(cmd_, pipe_enhance_.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc),
                              &pc);
         vk_.CmdDispatch(cmd_, (w + 15) / 16, (h + 15) / 16, 1);
         break;
@@ -915,6 +965,7 @@ class VulkanBackend final : public IFilterBackend {
   PipeBundle pipe_gauss_v_;
   PipeBundle pipe_bilat_;
   PipeBundle pipe_grade_;
+  PipeBundle pipe_enhance_;
 
   VkBuf staging_in_;
   VkBuf staging_out_;

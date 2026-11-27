@@ -38,5 +38,16 @@ def test_studio_api_and_websocket_stream():
         assert header["width"] == 1280
         assert header["height"] == 720
         assert header["fps"] > 0.0
+        assert "histogram" in header
+        assert len(header["histogram"]["r"]) == 64
         assert before_len > 0
         assert len(pkt) > 8 + header_len + before_len
+
+    cube = (
+        'TITLE "WarmTest"\nLUT_3D_SIZE 2\n'
+        "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n"
+    ).encode("utf-8")
+    lut_res = client.post("/api/lut/upload", files={"file": ("warm.cube", cube, "text/plain")})
+    assert lut_res.status_code == 200
+    assert lut_res.json()["ok"] is True
+    assert lut_res.json()["title"] == "WarmTest"

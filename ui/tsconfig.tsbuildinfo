@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/components/sparkline.tsx"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/components/helpmodal.tsx","./src/components/histogram.tsx","./src/components/sparkline.tsx"],"version":"5.9.3"}
