@@ -51,3 +51,19 @@ def test_studio_api_and_websocket_stream():
     assert lut_res.status_code == 200
     assert lut_res.json()["ok"] is True
     assert lut_res.json()["title"] == "WarmTest"
+
+    # Verify demo scene switching & /ws/webcam binary ingest
+    for sc in ("loft", "calibration", "portrait"):
+        sc_res = client.post(f"/api/reset-pattern?scene={sc}")
+        assert sc_res.status_code == 200
+        assert sc_res.json()["demo_scene"] == sc
+
+    import io
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), (120, 180, 220)).save(buf, format="JPEG")
+    with client.websocket_connect("/ws/webcam") as wws:
+        wws.send_bytes(buf.getvalue())
+    # Reset back to synthetic portrait scene cleanly
+    assert client.post("/api/reset-pattern?scene=portrait").status_code == 200
