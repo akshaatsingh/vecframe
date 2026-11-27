@@ -1,5 +1,7 @@
 export type BackendKey = "cpu_naive" | "opencv" | "cpu_simd" | "gpu_cuda" | "gpu_vulkan";
 export type ResolutionKey = "720p" | "1080p" | "4K";
+export type MaskMode = "portrait" | "spotlight" | "full_frame" | "none";
+export type ViewMode = "split" | "side_by_side" | "after" | "before";
 
 export interface BackendCapability {
   type: BackendKey | string;
@@ -10,11 +12,23 @@ export interface BackendCapability {
   compute_units: number;
 }
 
+export interface CustomLutInfo {
+  id: string;
+  title: string;
+  size: number;
+}
+
 export interface FilterStageConfig {
   id: string;
-  type: "gaussian" | "bilateral" | "color_grade";
+  type: "gaussian" | "bilateral" | "color_grade" | "enhance";
   enabled: boolean;
   params: Record<string, number | string | boolean>;
+}
+
+export interface HistogramData {
+  r: number[];
+  g: number[];
+  b: number[];
 }
 
 export interface TelemetryPacket {
@@ -29,6 +43,7 @@ export interface TelemetryPacket {
   total_ms: number;
   fps: number;
   bandwidth_gbps: number;
+  histogram?: HistogramData;
 }
 
 export interface BenchmarkRow {

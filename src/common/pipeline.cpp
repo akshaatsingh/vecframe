@@ -267,6 +267,9 @@ FrameTelemetry IFilterBackend::run_pipeline(const FrameView& src, FrameView& dst
       case FilterType::COLOR_GRADE:
         color_grade(*cur_src, *cur_dst, std::get<ColorGradeParams>(st.params), &sm);
         break;
+      case FilterType::ENHANCE:
+        enhance(*cur_src, *cur_dst, std::get<EnhanceParams>(st.params), &sm);
+        break;
     }
     telemetry.h2d_ms += sm.h2d_ms;
     telemetry.kernel_ms += sm.kernel_ms;

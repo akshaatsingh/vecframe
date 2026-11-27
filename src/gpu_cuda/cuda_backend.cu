@@ -235,6 +235,7 @@ __global__ void color_grade_tex3d_kernel(const uchar4* __restrict__ src,
                                          int width, int height,
                                          int src_stride_px, int dst_stride_px,
                                          bool is_bgra, float exp_mul, float contrast,
+                                         float saturation, float temp_r, float temp_b,
                                          float intensity, bool aces_tonemap,
                                          bool has_lut, cudaTextureObject_t lut_tex,
                                          int lut_size,
@@ -251,9 +252,16 @@ __global__ void color_grade_tex3d_kernel(const uchar4* __restrict__ src,
   const float orig_g = static_cast<float>(px.y) * (1.0f / 255.0f);
   const float orig_b = static_cast<float>(is_bgra ? px.x : px.z) * (1.0f / 255.0f);
 
-  float r = clamp01_dev((orig_r * exp_mul - 0.5f) * contrast + 0.5f);
+  float r = clamp01_dev(((orig_r * exp_mul - 0.5f) * contrast + 0.5f) * temp_r);
   float g = clamp01_dev((orig_g * exp_mul - 0.5f) * contrast + 0.5f);
-  float b = clamp01_dev((orig_b * exp_mul - 0.5f) * contrast + 0.5f);
+  float b = clamp01_dev(((orig_b * exp_mul - 0.5f) * contrast + 0.5f) * temp_b);
+
+  if (fabsf(saturation - 1.0f) > 1e-5f) {
+    const float luma = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+    r = clamp01_dev(fmaf(r - luma, saturation, luma));
+    g = clamp01_dev(fmaf(g - luma, saturation, luma));
+    b = clamp01_dev(fmaf(b - luma, saturation, luma));
+  }
 
   if (aces_tonemap) {
     r = aces_filmic_dev(r);
@@ -286,6 +294,62 @@ __global__ void color_grade_tex3d_kernel(const uchar4* __restrict__ src,
   } else {
     dst[gy * dst_stride_px + gx] =
         make_uchar4(clamp_u8_dev(out_r), clamp_u8_dev(out_g), clamp_u8_dev(out_b), px.w);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 4. Enhance: 3x3 Shared-Memory Tiled Unsharp Mask + Studio Vignette
+// -----------------------------------------------------------------------------
+constexpr int kEnhTileW = 16;
+constexpr int kEnhTileH = 16;
+
+__global__ void enhance_tiled_kernel(const uchar4* __restrict__ src,
+                                     uchar4* __restrict__ dst,
+                                     int width, int height,
+                                     int src_stride_px, int dst_stride_px,
+                                     float sharpen, float vignette) {
+  __shared__ uchar4 s_tile[kEnhTileH + 2][kEnhTileW + 2];
+
+  const int tx = threadIdx.x;
+  const int ty = threadIdx.y;
+  const int gx = blockIdx.x * kEnhTileW + tx;
+  const int gy = blockIdx.y * kEnhTileH + ty;
+
+  const int base_x = blockIdx.x * kEnhTileW - 1;
+  const int base_y = blockIdx.y * kEnhTileH - 1;
+  for (int ly = ty; ly < kEnhTileH + 2; ly += kEnhTileH) {
+    const int sy = min(height - 1, max(0, base_y + ly));
+    const int row_base = sy * src_stride_px;
+    for (int lx = tx; lx < kEnhTileW + 2; lx += kEnhTileW) {
+      const int sx = min(width - 1, max(0, base_x + lx));
+      s_tile[ly][lx] = src[row_base + sx];
+    }
+  }
+  __syncthreads();
+
+  if (gx < width && gy < height) {
+    const uchar4 c = s_tile[ty + 1][tx + 1];
+    const uchar4 pl = s_tile[ty + 1][tx];
+    const uchar4 pr = s_tile[ty + 1][tx + 2];
+    const uchar4 pt = s_tile[ty][tx + 1];
+    const uchar4 pb = s_tile[ty + 2][tx + 1];
+
+    const float nx = (static_cast<float>(gx) + 0.5f) * (2.0f / static_cast<float>(width)) - 1.0f;
+    const float ny = (static_cast<float>(gy) + 0.5f) * (2.0f / static_cast<float>(height)) - 1.0f;
+    const float vig = fmaxf(0.0f, 1.0f - vignette * 0.45f * (nx * nx + ny * ny));
+
+    auto proc = [&](uint8_t vc, uint8_t vl, uint8_t vr, uint8_t vt, uint8_t vb) {
+      const float cf = static_cast<float>(vc);
+      const float blur4 = 0.25f * (static_cast<float>(vl) + static_cast<float>(vr) +
+                                   static_cast<float>(vt) + static_cast<float>(vb));
+      const float sharp = fminf(255.0f, fmaxf(0.0f, fmaf(cf - blur4, sharpen, cf)));
+      return clamp_u8_dev(sharp * vig);
+    };
+
+    dst[gy * dst_stride_px + gx] =
+        make_uchar4(proc(c.x, pl.x, pr.x, pt.x, pb.x),
+                    proc(c.y, pl.y, pr.y, pt.y, pb.y),
+                    proc(c.z, pl.z, pr.z, pt.z, pb.z), c.w);
   }
 }
 
@@ -343,6 +407,11 @@ class CudaBackend final : public IFilterBackend {
   void color_grade(const FrameView& src, FrameView& dst, const ColorGradeParams& params,
                    StageMetrics* metrics) override {
     run_single_stage(src, dst, MaskView{}, FilterStage::color_grade(params), metrics);
+  }
+
+  void enhance(const FrameView& src, FrameView& dst, const EnhanceParams& params,
+               StageMetrics* metrics) override {
+    run_single_stage(src, dst, MaskView{}, FilterStage::enhance(params), metrics);
   }
 
   FrameTelemetry run_pipeline(const FrameView& src, FrameView& dst, const MaskView& mask,
@@ -623,6 +692,10 @@ class CudaBackend final : public IFilterBackend {
           ensure_lut_texture(lut);
         }
         const float exp_mul = std::exp2(p.exposure);
+        const float saturation = std::clamp(p.saturation, 0.0f, 2.0f);
+        const float temperature = std::clamp(p.temperature, -1.0f, 1.0f);
+        const float temp_r = 1.0f + 0.12f * temperature;
+        const float temp_b = 1.0f - 0.12f * temperature;
         const float intensity = std::clamp(p.intensity, 0.0f, 1.0f);
         const int N = lut ? lut->size : 2;
         const float dom_min_r = lut ? lut->domain_min[0] : 0.0f;
@@ -638,9 +711,25 @@ class CudaBackend final : public IFilterBackend {
         dim3 b(32, 8);
         dim3 g((w + 31) / 32, (h + 7) / 8);
         color_grade_tex3d_kernel<<<g, b, 0, stream>>>(
-            d_in, d_out, w, h, w, w, fmt == PixelFormat::BGRA8, exp_mul, p.contrast, intensity,
+            d_in, d_out, w, h, w, w, fmt == PixelFormat::BGRA8, exp_mul, p.contrast,
+            saturation, temp_r, temp_b, intensity,
             p.aces_tonemap, lut != nullptr, lut_tex_, N, dom_min_r, dom_min_g, dom_min_b,
             dom_inv_r, dom_inv_g, dom_inv_b);
+        break;
+      }
+      case FilterType::ENHANCE: {
+        const auto& p = std::get<EnhanceParams>(stage.params);
+        const float sharpen = std::clamp(p.sharpen, 0.0f, 1.5f);
+        const float vignette = std::clamp(p.vignette, 0.0f, 1.0f);
+        if (sharpen <= 1e-5f && vignette <= 1e-5f) {
+          cuda_check(cudaMemcpyAsync(d_out, d_in, static_cast<size_t>(w) * h * sizeof(uchar4),
+                                     cudaMemcpyDeviceToDevice, stream),
+                     "enhance bypass copy");
+          return;
+        }
+        dim3 b(kEnhTileW, kEnhTileH);
+        dim3 g((w + kEnhTileW - 1) / kEnhTileW, (h + kEnhTileH - 1) / kEnhTileH);
+        enhance_tiled_kernel<<<g, b, 0, stream>>>(d_in, d_out, w, h, w, w, sharpen, vignette);
         break;
       }
     }

@@ -1,0 +1,57 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(std430, binding = 0) readonly buffer SrcBuf { uint src_px[]; };
+layout(std430, binding = 1) writeonly buffer DstBuf { uint dst_px[]; };
+
+layout(push_constant) uniform Params {
+  int width;
+  int height;
+  float sharpen;
+  float vignette;
+} pc;
+
+shared uvec4 s_tile[18][18];
+
+uvec4 unpack_u32_u(uint v) {
+  return uvec4(v & 0xFFu, (v >> 8u) & 0xFFu, (v >> 16u) & 0xFFu, (v >> 24u) & 0xFFu);
+}
+
+uint pack_rgba(vec3 rgb, uint a) {
+  uvec3 c = uvec3(clamp(round(rgb), vec3(0.0), vec3(255.0)));
+  return c.r | (c.g << 8u) | (c.b << 16u) | (a << 24u);
+}
+
+void main() {
+  int tx = int(gl_LocalInvocationID.x);
+  int ty = int(gl_LocalInvocationID.y);
+  int gx = int(gl_GlobalInvocationID.x);
+  int gy = int(gl_GlobalInvocationID.y);
+
+  int base_x = int(gl_WorkGroupID.x) * 16 - 1;
+  int base_y = int(gl_WorkGroupID.y) * 16 - 1;
+  for (int ly = ty; ly < 18; ly += 16) {
+    int sy = clamp(base_y + ly, 0, pc.height - 1);
+    for (int lx = tx; lx < 18; lx += 16) {
+      int sx = clamp(base_x + lx, 0, pc.width - 1);
+      s_tile[ly][lx] = unpack_u32_u(src_px[sy * pc.width + sx]);
+    }
+  }
+  barrier();
+
+  if (gx < pc.width && gy < pc.height) {
+    uvec4 center_u = s_tile[ty + 1][tx + 1];
+    vec3 center = vec3(center_u.rgb);
+    vec3 pl = vec3(s_tile[ty + 1][tx].rgb);
+    vec3 pr = vec3(s_tile[ty + 1][tx + 2].rgb);
+    vec3 pt = vec3(s_tile[ty][tx + 1].rgb);
+    vec3 pb = vec3(s_tile[ty + 2][tx + 1].rgb);
+    vec3 blur4 = 0.25 * (pl + pr + pt + pb);
+    vec3 sharp = clamp(center + pc.sharpen * (center - blur4), vec3(0.0), vec3(255.0));
+
+    float nx = (float(gx) + 0.5) * (2.0 / float(pc.width)) - 1.0;
+    float ny = (float(gy) + 0.5) * (2.0 / float(pc.height)) - 1.0;
+    float vig = max(0.0, 1.0 - pc.vignette * 0.45 * (nx * nx + ny * ny));
+    dst_px[gy * pc.width + gx] = pack_rgba(sharp * vig, center_u.a);
+  }
+}

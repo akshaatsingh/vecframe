@@ -250,6 +250,10 @@ void NaiveCpuBackend::color_grade(const FrameView& src, FrameView& dst,
     } else {
       const float exp_mul = std::exp2(params.exposure);
       const float contrast = params.contrast;
+      const float saturation = std::clamp(params.saturation, 0.0f, 2.0f);
+      const float temperature = std::clamp(params.temperature, -1.0f, 1.0f);
+      const float temp_r = 1.0f + 0.12f * temperature;
+      const float temp_b = 1.0f - 0.12f * temperature;
       const float intensity = clamp01(params.intensity);
       const bool has_lut = params.lut && params.lut->is_valid();
       const Lut3D* lut = has_lut ? params.lut.get() : nullptr;
@@ -268,9 +272,16 @@ void NaiveCpuBackend::color_grade(const FrameView& src, FrameView& dst,
           const float orig_g = static_cast<float>(sp[idx_g]) * (1.0f / 255.0f);
           const float orig_b = static_cast<float>(sp[idx_b]) * (1.0f / 255.0f);
 
-          float r = clamp01((orig_r * exp_mul - 0.5f) * contrast + 0.5f);
+          float r = clamp01(((orig_r * exp_mul - 0.5f) * contrast + 0.5f) * temp_r);
           float g = clamp01((orig_g * exp_mul - 0.5f) * contrast + 0.5f);
-          float b = clamp01((orig_b * exp_mul - 0.5f) * contrast + 0.5f);
+          float b = clamp01(((orig_b * exp_mul - 0.5f) * contrast + 0.5f) * temp_b);
+
+          if (std::abs(saturation - 1.0f) > 1e-5f) {
+            const float luma = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+            r = clamp01(luma + (r - luma) * saturation);
+            g = clamp01(luma + (g - luma) * saturation);
+            b = clamp01(luma + (b - luma) * saturation);
+          }
 
           if (params.aces_tonemap) {
             r = aces_filmic(r);
@@ -349,6 +360,76 @@ void NaiveCpuBackend::color_grade(const FrameView& src, FrameView& dst,
 
   if (metrics) {
     metrics->stage_name = "ColorGrade3DLUT";
+    metrics->kernel_ms = elapsed_ms;
+    metrics->total_ms = elapsed_ms;
+    const uint64_t frame_bytes = src.active_byte_size();
+    metrics->bytes_read = frame_bytes;
+    metrics->bytes_written = frame_bytes;
+  }
+}
+
+void NaiveCpuBackend::enhance(const FrameView& src, FrameView& dst, const EnhanceParams& params,
+                              StageMetrics* metrics) {
+  if (!src.is_valid() || !dst.is_valid() || src.width != dst.width || src.height != dst.height ||
+      src.format != dst.format) {
+    throw std::invalid_argument("enhance: invalid FrameView dimensions or format");
+  }
+
+  double elapsed_ms = 0.0;
+  {
+    ScopedCpuTimer timer(elapsed_ms);
+
+    const int32_t w = src.width;
+    const int32_t h = src.height;
+    const float sharpen = std::clamp(params.sharpen, 0.0f, 1.5f);
+    const float vignette = std::clamp(params.vignette, 0.0f, 1.0f);
+
+    if (!params.enabled || (sharpen <= 1e-5f && vignette <= 1e-5f)) {
+      for (int32_t y = 0; y < h; ++y) {
+        std::memcpy(dst.row_ptr(y), src.const_row_ptr(y), src.row_bytes());
+      }
+    } else {
+      const float inv_w = 2.0f / static_cast<float>(w);
+      const float inv_h = 2.0f / static_cast<float>(h);
+
+      for (int32_t y = 0; y < h; ++y) {
+        const int32_t ym = std::max(0, y - 1);
+        const int32_t yp = std::min(h - 1, y + 1);
+        const uint8_t* row_t = src.const_row_ptr(ym);
+        const uint8_t* row_c = src.const_row_ptr(y);
+        const uint8_t* row_b = src.const_row_ptr(yp);
+        uint8_t* dst_row = dst.row_ptr(y);
+
+        const float ny = (static_cast<float>(y) + 0.5f) * inv_h - 1.0f;
+        const float ny2 = ny * ny;
+
+        for (int32_t x = 0; x < w; ++x) {
+          const int32_t xm = std::max(0, x - 1);
+          const int32_t xp = std::min(w - 1, x + 1);
+          const uint8_t* pc = row_c + x * 4;
+          const uint8_t* pl = row_c + xm * 4;
+          const uint8_t* pr = row_c + xp * 4;
+          const uint8_t* pt = row_t + x * 4;
+          const uint8_t* pb = row_b + x * 4;
+
+          const float nx = (static_cast<float>(x) + 0.5f) * inv_w - 1.0f;
+          const float vig = std::max(0.0f, 1.0f - vignette * 0.45f * (nx * nx + ny2));
+
+          for (int c = 0; c < 3; ++c) {
+            const float center = static_cast<float>(pc[c]);
+            const float blur4 = 0.25f * (static_cast<float>(pl[c]) + static_cast<float>(pr[c]) +
+                                         static_cast<float>(pt[c]) + static_cast<float>(pb[c]));
+            const float sharp = std::clamp(center + sharpen * (center - blur4), 0.0f, 255.0f);
+            dst_row[x * 4 + c] = clamp_u8(sharp * vig);
+          }
+          dst_row[x * 4 + 3] = pc[3];
+        }
+      }
+    }
+  }
+
+  if (metrics) {
+    metrics->stage_name = "Enhance";
     metrics->kernel_ms = elapsed_ms;
     metrics->total_ms = elapsed_ms;
     const uint64_t frame_bytes = src.active_byte_size();

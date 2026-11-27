@@ -26,6 +26,9 @@ class IFilterBackend {
   virtual void color_grade(const FrameView& src, FrameView& dst, const ColorGradeParams& params,
                            StageMetrics* metrics = nullptr) = 0;
 
+  virtual void enhance(const FrameView& src, FrameView& dst, const EnhanceParams& params,
+                       StageMetrics* metrics = nullptr) = 0;
+
   // Runs a full sequence of stages. GPU backends override this to keep intermediate
   // results resident in device memory (zero intermediate H2D/D2H transfers).
   virtual FrameTelemetry run_pipeline(const FrameView& src, FrameView& dst, const MaskView& mask,

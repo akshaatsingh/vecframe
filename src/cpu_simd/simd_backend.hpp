@@ -20,6 +20,9 @@ class SimdCpuBackend final : public IFilterBackend {
   void color_grade(const FrameView& src, FrameView& dst, const ColorGradeParams& params,
                    StageMetrics* metrics) override;
 
+  void enhance(const FrameView& src, FrameView& dst, const EnhanceParams& params,
+               StageMetrics* metrics) override;
+
  private:
   AlignedBuffer planar_r_;
   AlignedBuffer planar_g_;

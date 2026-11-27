@@ -89,6 +89,7 @@ PYBIND11_MODULE(_deskcam_accel, m) {
       .value("GAUSSIAN_BLUR", FilterType::GAUSSIAN_BLUR)
       .value("BILATERAL", FilterType::BILATERAL)
       .value("COLOR_GRADE", FilterType::COLOR_GRADE)
+      .value("ENHANCE", FilterType::ENHANCE)
       .export_values();
 
   py::class_<BackendCapabilities>(m, "BackendCapabilities")
@@ -125,20 +126,31 @@ PYBIND11_MODULE(_deskcam_accel, m) {
       .def_static("available_presets", &Lut3D::available_presets);
 
   py::class_<ColorGradeParams>(m, "ColorGradeParams")
-      .def(py::init<float, float, float, bool, std::shared_ptr<const Lut3D>, bool>(),
+      .def(py::init<float, float, float, float, float, bool, std::shared_ptr<const Lut3D>, bool>(),
            py::arg("intensity") = 1.0f, py::arg("exposure") = 0.0f, py::arg("contrast") = 1.0f,
+           py::arg("saturation") = 1.0f, py::arg("temperature") = 0.0f,
            py::arg("aces_tonemap") = false, py::arg("lut") = nullptr, py::arg("enabled") = true)
       .def_readwrite("intensity", &ColorGradeParams::intensity)
       .def_readwrite("exposure", &ColorGradeParams::exposure)
       .def_readwrite("contrast", &ColorGradeParams::contrast)
+      .def_readwrite("saturation", &ColorGradeParams::saturation)
+      .def_readwrite("temperature", &ColorGradeParams::temperature)
       .def_readwrite("aces_tonemap", &ColorGradeParams::aces_tonemap)
       .def_readwrite("lut", &ColorGradeParams::lut)
       .def_readwrite("enabled", &ColorGradeParams::enabled);
 
+  py::class_<EnhanceParams>(m, "EnhanceParams")
+      .def(py::init<float, float, bool>(), py::arg("sharpen") = 0.25f, py::arg("vignette") = 0.15f,
+           py::arg("enabled") = true)
+      .def_readwrite("sharpen", &EnhanceParams::sharpen)
+      .def_readwrite("vignette", &EnhanceParams::vignette)
+      .def_readwrite("enabled", &EnhanceParams::enabled);
+
   py::class_<FilterStage>(m, "FilterStage")
       .def_static("gaussian", &FilterStage::gaussian, py::arg("params"))
       .def_static("bilateral", &FilterStage::bilateral, py::arg("params"))
-      .def_static("color_grade", &FilterStage::color_grade, py::arg("params"));
+      .def_static("color_grade", &FilterStage::color_grade, py::arg("params"))
+      .def_static("enhance", &FilterStage::enhance, py::arg("params"));
 
   py::class_<StageMetrics>(m, "StageMetrics")
       .def_readonly("stage_name", &StageMetrics::stage_name)
