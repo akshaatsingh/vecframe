@@ -56,8 +56,8 @@ void BM_GaussianBlur(benchmark::State& state, BackendType btype, int32_t w, int3
     total_kernel_ms += m.kernel_ms;
     ++iters;
   }
-  const double bytes = static_cast<double>(bufs.src.active_byte_size()) * 2.0 +
-                       static_cast<double>(w) * h;
+  const double bytes =
+      static_cast<double>(bufs.src.active_byte_size()) * 2.0 + static_cast<double>(w) * h;
   const double avg_sec = (total_kernel_ms / std::max<uint64_t>(1, iters)) * 1e-3;
   state.counters["kernel_ms"] = total_kernel_ms / std::max<uint64_t>(1, iters);
   state.counters["bw_gbps"] = bytes / (avg_sec * 1e9);
@@ -117,26 +117,24 @@ void register_benchmarks() {
   };
 
   for (const auto& cap : caps) {
-    if (!cap.available) continue;
+    if (!cap.available)
+      continue;
     const std::string bname = backend_to_string(cap.type);
     for (const auto& [rname, res] : resolutions) {
-      benchmark::RegisterBenchmark(
-          ("GaussianBlur/" + bname + "/" + rname).c_str(),
-          [t = cap.type, w = res.first, h = res.second](benchmark::State& st) {
-            BM_GaussianBlur(st, t, w, h);
-          })->Unit(benchmark::kMillisecond);
+      benchmark::RegisterBenchmark(("GaussianBlur/" + bname + "/" + rname).c_str(),
+                                   [t = cap.type, w = res.first, h = res.second](
+                                       benchmark::State& st) { BM_GaussianBlur(st, t, w, h); })
+          ->Unit(benchmark::kMillisecond);
 
-      benchmark::RegisterBenchmark(
-          ("Bilateral/" + bname + "/" + rname).c_str(),
-          [t = cap.type, w = res.first, h = res.second](benchmark::State& st) {
-            BM_BilateralFilter(st, t, w, h);
-          })->Unit(benchmark::kMillisecond);
+      benchmark::RegisterBenchmark(("Bilateral/" + bname + "/" + rname).c_str(),
+                                   [t = cap.type, w = res.first, h = res.second](
+                                       benchmark::State& st) { BM_BilateralFilter(st, t, w, h); })
+          ->Unit(benchmark::kMillisecond);
 
-      benchmark::RegisterBenchmark(
-          ("ColorGrade/" + bname + "/" + rname).c_str(),
-          [t = cap.type, w = res.first, h = res.second](benchmark::State& st) {
-            BM_ColorGrade(st, t, w, h);
-          })->Unit(benchmark::kMillisecond);
+      benchmark::RegisterBenchmark(("ColorGrade/" + bname + "/" + rname).c_str(),
+                                   [t = cap.type, w = res.first, h = res.second](
+                                       benchmark::State& st) { BM_ColorGrade(st, t, w, h); })
+          ->Unit(benchmark::kMillisecond);
     }
   }
 }

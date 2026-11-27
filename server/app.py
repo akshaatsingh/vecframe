@@ -169,7 +169,8 @@ class StudioEngineState:
             self._mask_frame = np.full((h, w), 255, dtype=np.uint8)
             return
 
-        y_idx, x_idx = np.mgrid[0:h, 0:w].astype(np.float32)
+        y_idx = np.linspace(0.0, float(h - 1), h, dtype=np.float32)[:, None]
+        x_idx = np.linspace(0.0, float(w - 1), w, dtype=np.float32)[None, :]
         scale = max(0.4, min(2.0, float(self.mask_scale)))
         if self.mask_mode == "spotlight":
             dx = (x_idx - w * 0.5) / (w * 0.24 * scale)

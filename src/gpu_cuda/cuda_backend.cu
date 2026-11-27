@@ -1,5 +1,3 @@
-#include "cuda_backend.hpp"
-
 #include <cuda_runtime.h>
 
 #include <algorithm>
@@ -8,6 +6,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include "cuda_backend.hpp"
 
 namespace deskcam_accel {
 
@@ -48,10 +48,8 @@ __device__ __forceinline__ float aces_filmic_dev(float x) {
 constexpr int kGaussHTileW = 32;
 constexpr int kGaussHTileH = 8;
 
-__global__ void gaussian_horiz_kernel(const uchar4* __restrict__ src,
-                                      float4* __restrict__ temp,
-                                      int width, int height, int src_stride_px,
-                                      int radius) {
+__global__ void gaussian_horiz_kernel(const uchar4* __restrict__ src, float4* __restrict__ temp,
+                                      int width, int height, int src_stride_px, int radius) {
   __shared__ float4 s_tile[kGaussHTileH][kGaussHTileW + 2 * kMaxGaussRadius];
 
   const int tx = threadIdx.x;
@@ -99,10 +97,9 @@ constexpr int kGaussVTileH = 16;
 __global__ void gaussian_vert_mask_kernel(const float4* __restrict__ temp,
                                           const uchar4* __restrict__ orig_src,
                                           const uint8_t* __restrict__ mask,
-                                          uchar4* __restrict__ dst,
-                                          int width, int height,
-                                          int src_stride_px, int dst_stride_px,
-                                          int mask_stride, int radius, bool has_mask) {
+                                          uchar4* __restrict__ dst, int width, int height,
+                                          int src_stride_px, int dst_stride_px, int mask_stride,
+                                          int radius, bool has_mask) {
   __shared__ float4 s_tile[kGaussVTileH + 2 * kMaxGaussRadius][kGaussVTileW];
 
   const int tx = threadIdx.x;
@@ -155,13 +152,11 @@ constexpr int kBilatTileW = 16;
 constexpr int kBilatTileH = 16;
 
 template <int kStaticR>
-__global__ void bilateral_tiled_kernel(const uchar4* __restrict__ src,
-                                       uchar4* __restrict__ dst,
-                                       int width, int height,
-                                       int src_stride_px, int dst_stride_px,
+__global__ void bilateral_tiled_kernel(const uchar4* __restrict__ src, uchar4* __restrict__ dst,
+                                       int width, int height, int src_stride_px, int dst_stride_px,
                                        int dyn_radius, float inv_2sc2) {
-  __shared__ float4 s_patch[kBilatTileH + 2 * kMaxBilateralRadius]
-                           [kBilatTileW + 2 * kMaxBilateralRadius + 1];
+  __shared__ float4
+      s_patch[kBilatTileH + 2 * kMaxBilateralRadius][kBilatTileW + 2 * kMaxBilateralRadius + 1];
 
   const int radius = (kStaticR > 0) ? kStaticR : dyn_radius;
   const int tx = threadIdx.x;
@@ -211,7 +206,8 @@ __global__ void bilateral_tiled_kernel(const uchar4* __restrict__ src,
           const float d1 = p.y - c1;
           const float d2 = p.z - c2;
           const float dist2 = fmaf(d0, d0, fmaf(d1, d1, d2 * d2));
-          const float wt = c_bilateral_spatial[sp_row + (dx + kStaticR)] * __expf(-dist2 * inv_2sc2);
+          const float wt =
+              c_bilateral_spatial[sp_row + (dx + kStaticR)] * __expf(-dist2 * inv_2sc2);
           sum0 = fmaf(p.x, wt, sum0);
           sum1 = fmaf(p.y, wt, sum1);
           sum2 = fmaf(p.z, wt, sum2);
@@ -246,15 +242,12 @@ __global__ void bilateral_tiled_kernel(const uchar4* __restrict__ src,
 // -----------------------------------------------------------------------------
 // 3. 3D LUT Color Grading & Tone Mapping using Hardware 3D Texture Trilinear
 // -----------------------------------------------------------------------------
-__global__ void color_grade_tex3d_kernel(const uchar4* __restrict__ src,
-                                         uchar4* __restrict__ dst,
-                                         int width, int height,
-                                         int src_stride_px, int dst_stride_px,
-                                         bool is_bgra, float exp_mul, float contrast,
-                                         float saturation, float temp_r, float temp_b,
-                                         float intensity, bool aces_tonemap,
-                                         bool has_lut, cudaTextureObject_t lut_tex,
-                                         int lut_size,
+__global__ void color_grade_tex3d_kernel(const uchar4* __restrict__ src, uchar4* __restrict__ dst,
+                                         int width, int height, int src_stride_px,
+                                         int dst_stride_px, bool is_bgra, float exp_mul,
+                                         float contrast, float saturation, float temp_r,
+                                         float temp_b, float intensity, bool aces_tonemap,
+                                         bool has_lut, cudaTextureObject_t lut_tex, int lut_size,
                                          float dom_min_r, float dom_min_g, float dom_min_b,
                                          float dom_inv_r, float dom_inv_g, float dom_inv_b) {
   const int gx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -319,10 +312,8 @@ __global__ void color_grade_tex3d_kernel(const uchar4* __restrict__ src,
 constexpr int kEnhTileW = 16;
 constexpr int kEnhTileH = 16;
 
-__global__ void enhance_tiled_kernel(const uchar4* __restrict__ src,
-                                     uchar4* __restrict__ dst,
-                                     int width, int height,
-                                     int src_stride_px, int dst_stride_px,
+__global__ void enhance_tiled_kernel(const uchar4* __restrict__ src, uchar4* __restrict__ dst,
+                                     int width, int height, int src_stride_px, int dst_stride_px,
                                      float sharpen, float vignette) {
   __shared__ uchar4 s_tile[kEnhTileH + 2][kEnhTileW + 2];
 
@@ -363,8 +354,7 @@ __global__ void enhance_tiled_kernel(const uchar4* __restrict__ src,
     };
 
     dst[gy * dst_stride_px + gx] =
-        make_uchar4(proc(c.x, pl.x, pr.x, pt.x, pb.x),
-                    proc(c.y, pl.y, pr.y, pt.y, pb.y),
+        make_uchar4(proc(c.x, pl.x, pr.x, pt.x, pb.x), proc(c.y, pl.y, pr.y, pt.y, pb.y),
                     proc(c.z, pl.z, pr.z, pt.z, pb.z), c.w);
   }
 }
@@ -390,18 +380,30 @@ class CudaBackend final : public IFilterBackend {
 
   ~CudaBackend() override {
     release_lut_texture();
-    if (d_buf_a_) cudaFree(d_buf_a_);
-    if (d_buf_b_) cudaFree(d_buf_b_);
-    if (d_temp_) cudaFree(d_temp_);
-    if (d_mask_) cudaFree(d_mask_);
-    if (ev_h2d_start_) cudaEventDestroy(ev_h2d_start_);
-    if (ev_h2d_end_) cudaEventDestroy(ev_h2d_end_);
-    if (ev_kern_start_) cudaEventDestroy(ev_kern_start_);
-    if (ev_kern_end_) cudaEventDestroy(ev_kern_end_);
-    if (ev_d2h_start_) cudaEventDestroy(ev_d2h_start_);
-    if (ev_d2h_end_) cudaEventDestroy(ev_d2h_end_);
-    if (stream_a_) cudaStreamDestroy(stream_a_);
-    if (stream_b_) cudaStreamDestroy(stream_b_);
+    if (d_buf_a_)
+      cudaFree(d_buf_a_);
+    if (d_buf_b_)
+      cudaFree(d_buf_b_);
+    if (d_temp_)
+      cudaFree(d_temp_);
+    if (d_mask_)
+      cudaFree(d_mask_);
+    if (ev_h2d_start_)
+      cudaEventDestroy(ev_h2d_start_);
+    if (ev_h2d_end_)
+      cudaEventDestroy(ev_h2d_end_);
+    if (ev_kern_start_)
+      cudaEventDestroy(ev_kern_start_);
+    if (ev_kern_end_)
+      cudaEventDestroy(ev_kern_end_);
+    if (ev_d2h_start_)
+      cudaEventDestroy(ev_d2h_start_);
+    if (ev_d2h_end_)
+      cudaEventDestroy(ev_d2h_end_);
+    if (stream_a_)
+      cudaStreamDestroy(stream_a_);
+    if (stream_b_)
+      cudaStreamDestroy(stream_b_);
   }
 
   [[nodiscard]] BackendType type() const noexcept override { return BackendType::GPU_CUDA; }
@@ -432,8 +434,8 @@ class CudaBackend final : public IFilterBackend {
 
   FrameTelemetry run_pipeline(const FrameView& src, FrameView& dst, const MaskView& mask,
                               const std::vector<FilterStage>& stages) override {
-    if (!src.is_valid() || !dst.is_valid() || src.width != dst.width ||
-        src.height != dst.height || src.format != dst.format) {
+    if (!src.is_valid() || !dst.is_valid() || src.width != dst.width || src.height != dst.height ||
+        src.format != dst.format) {
       throw std::invalid_argument("CudaBackend::run_pipeline: invalid FrameView");
     }
 
@@ -441,7 +443,8 @@ class CudaBackend final : public IFilterBackend {
     for (const auto& s : stages) {
       bool enabled = true;
       std::visit([&](const auto& p) { enabled = p.enabled; }, s.params);
-      if (enabled) active.push_back(&s);
+      if (enabled)
+        active.push_back(&s);
     }
 
     FrameTelemetry tel;
@@ -455,9 +458,8 @@ class CudaBackend final : public IFilterBackend {
     const int32_t w = src.width;
     const int32_t h = src.height;
     const size_t packed_bytes = static_cast<size_t>(w) * h * sizeof(uchar4);
-    const size_t mask_bytes = (mask.is_valid() && mask.width == w && mask.height == h)
-                                  ? static_cast<size_t>(w) * h
-                                  : 0u;
+    const size_t mask_bytes =
+        (mask.is_valid() && mask.width == w && mask.height == h) ? static_cast<size_t>(w) * h : 0u;
 
     ensure_device_buffers(w, h);
     ring_.ensure_capacity(packed_bytes);
@@ -476,14 +478,12 @@ class CudaBackend final : public IFilterBackend {
       return false;
     };
 
-    const bool src_is_pinned =
-        (src.memory_space == MemorySpace::PINNED) ||
-        (src.memory_space == MemorySpace::HOST && src.is_tightly_packed() &&
-         is_cuda_pinned_ptr(src.data));
-    const bool dst_is_pinned =
-        (dst.memory_space == MemorySpace::PINNED) ||
-        (dst.memory_space == MemorySpace::HOST && dst.is_tightly_packed() &&
-         is_cuda_pinned_ptr(dst.data));
+    const bool src_is_pinned = (src.memory_space == MemorySpace::PINNED) ||
+                               (src.memory_space == MemorySpace::HOST && src.is_tightly_packed() &&
+                                is_cuda_pinned_ptr(src.data));
+    const bool dst_is_pinned = (dst.memory_space == MemorySpace::PINNED) ||
+                               (dst.memory_space == MemorySpace::HOST && dst.is_tightly_packed() &&
+                                is_cuda_pinned_ptr(dst.data));
 
     if (src.memory_space == MemorySpace::HOST && !src_is_pinned) {
       if (src.is_tightly_packed()) {
@@ -500,8 +500,9 @@ class CudaBackend final : public IFilterBackend {
 
     cuda_check(cudaEventRecord(ev_h2d_start_, stream), "ev_h2d_start");
     if (src.memory_space == MemorySpace::DEVICE && src.is_tightly_packed()) {
-      cuda_check(cudaMemcpyAsync(d_buf_a_, src.data, packed_bytes, cudaMemcpyDeviceToDevice, stream),
-                 "D2D src");
+      cuda_check(
+          cudaMemcpyAsync(d_buf_a_, src.data, packed_bytes, cudaMemcpyDeviceToDevice, stream),
+          "D2D src");
     } else {
       cuda_check(cudaMemcpyAsync(d_buf_a_, h2d_src, packed_bytes, cudaMemcpyHostToDevice, stream),
                  "H2D frame");
@@ -569,10 +570,9 @@ class CudaBackend final : public IFilterBackend {
     tel.total_ms = tel.h2d_ms + tel.kernel_ms + tel.d2h_ms;
     tel.bytes_processed = packed_bytes * 2u + mask_bytes;
     tel.fps = tel.total_ms > 0.0 ? 1000.0 / tel.total_ms : 0.0;
-    tel.bandwidth_gbps =
-        tel.kernel_ms > 0.0
-            ? static_cast<double>(tel.bytes_processed) / (tel.kernel_ms * 1e6)
-            : 0.0;
+    tel.bandwidth_gbps = tel.kernel_ms > 0.0
+                             ? static_cast<double>(tel.bytes_processed) / (tel.kernel_ms * 1e6)
+                             : 0.0;
     return tel;
   }
 
@@ -596,10 +596,14 @@ class CudaBackend final : public IFilterBackend {
     if (pixels <= cap_pixels_) {
       return;
     }
-    if (d_buf_a_) cudaFree(d_buf_a_);
-    if (d_buf_b_) cudaFree(d_buf_b_);
-    if (d_temp_) cudaFree(d_temp_);
-    if (d_mask_) cudaFree(d_mask_);
+    if (d_buf_a_)
+      cudaFree(d_buf_a_);
+    if (d_buf_b_)
+      cudaFree(d_buf_b_);
+    if (d_temp_)
+      cudaFree(d_temp_);
+    if (d_mask_)
+      cudaFree(d_mask_);
     cuda_check(cudaMalloc(&d_buf_a_, pixels * sizeof(uchar4)), "cudaMalloc d_buf_a");
     cuda_check(cudaMalloc(&d_buf_b_, pixels * sizeof(uchar4)), "cudaMalloc d_buf_b");
     cuda_check(cudaMalloc(&d_temp_, pixels * sizeof(float4)), "cudaMalloc d_temp");
@@ -673,9 +677,8 @@ class CudaBackend final : public IFilterBackend {
           return;
         }
         auto kern = build_gaussian_kernel_1d(r, p.sigma);
-        cuda_check(cudaMemcpyToSymbolAsync(c_gauss_kernel, kern.data(),
-                                           kern.size() * sizeof(float), 0,
-                                           cudaMemcpyHostToDevice, stream),
+        cuda_check(cudaMemcpyToSymbolAsync(c_gauss_kernel, kern.data(), kern.size() * sizeof(float),
+                                           0, cudaMemcpyHostToDevice, stream),
                    "copy gauss kernel");
         dim3 b1(kGaussHTileW, kGaussHTileH);
         dim3 g1((w + kGaussHTileW - 1) / kGaussHTileW, (h + kGaussHTileH - 1) / kGaussHTileH);
@@ -683,8 +686,8 @@ class CudaBackend final : public IFilterBackend {
 
         dim3 b2(kGaussVTileW, kGaussVTileH);
         dim3 g2((w + kGaussVTileW - 1) / kGaussVTileW, (h + kGaussVTileH - 1) / kGaussVTileH);
-        gaussian_vert_mask_kernel<<<g2, b2, 0, stream>>>(
-            d_temp_, d_in, d_mask, d_out, w, h, w, w, w, r, d_mask != nullptr);
+        gaussian_vert_mask_kernel<<<g2, b2, 0, stream>>>(d_temp_, d_in, d_mask, d_out, w, h, w, w,
+                                                         w, r, d_mask != nullptr);
         break;
       }
       case FilterType::BILATERAL: {
@@ -759,10 +762,9 @@ class CudaBackend final : public IFilterBackend {
         dim3 b(32, 8);
         dim3 g((w + 31) / 32, (h + 7) / 8);
         color_grade_tex3d_kernel<<<g, b, 0, stream>>>(
-            d_in, d_out, w, h, w, w, fmt == PixelFormat::BGRA8, exp_mul, p.contrast,
-            saturation, temp_r, temp_b, intensity,
-            p.aces_tonemap, lut != nullptr, lut_tex_, N, dom_min_r, dom_min_g, dom_min_b,
-            dom_inv_r, dom_inv_g, dom_inv_b);
+            d_in, d_out, w, h, w, w, fmt == PixelFormat::BGRA8, exp_mul, p.contrast, saturation,
+            temp_r, temp_b, intensity, p.aces_tonemap, lut != nullptr, lut_tex_, N, dom_min_r,
+            dom_min_g, dom_min_b, dom_inv_r, dom_inv_g, dom_inv_b);
         break;
       }
       case FilterType::ENHANCE: {

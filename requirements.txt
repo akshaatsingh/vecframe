@@ -1,0 +1,12 @@
+numpy>=1.24.0
+fastapi>=0.110.0
+uvicorn[standard]>=0.27.0
+pydantic>=1.10.0
+pillow>=10.0.0
+python-multipart>=0.0.9
+websockets>=12.0
+pybind11>=2.11.0
+httpx>=0.26.0
+pytest>=8.0.0
+# Optional OpenCV baseline for benchmarks & video upload decoding:
+opencv-python-headless>=4.8.0
