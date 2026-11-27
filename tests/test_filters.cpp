@@ -73,8 +73,8 @@ ImageErrorMetrics compare_frames(const FrameView& ref, const FrameView& test) {
     const uint8_t* trow = test.row_ptr(y);
     for (int32_t x = 0; x < ref.width; ++x) {
       for (int c = 0; c < 3; ++c) {
-        const int diff = std::abs(static_cast<int>(rrow[x * 4 + c]) -
-                                  static_cast<int>(trow[x * 4 + c]));
+        const int diff =
+            std::abs(static_cast<int>(rrow[x * 4 + c]) - static_cast<int>(trow[x * 4 + c]));
         max_err = std::max(max_err, diff);
         mse += static_cast<double>(diff * diff);
       }
@@ -212,10 +212,11 @@ TEST(CrossBackendAccuracyTest, AllAvailableBackendsMatchReference) {
   auto naive = create_backend(BackendType::CPU_NAIVE);
 
   const std::vector<std::pair<int32_t, int32_t>> resolutions = {
-      {137, 93},    // Odd edge resolution
-      {1280, 720},  // 720p
-      {1920, 1080}, // 1080p
-      {3840, 2160}, // 4K (tested on Gaussian + ColorGrade; Bilateral tested on <=1080p for fast CI)
+      {137, 93},     // Odd edge resolution
+      {1280, 720},   // 720p
+      {1920, 1080},  // 1080p
+      {3840,
+       2160},  // 4K (tested on Gaussian + ColorGrade; Bilateral tested on <=1080p for fast CI)
   };
 
   auto teal_lut = std::make_shared<Lut3D>(Lut3D::preset("cinematic_teal_orange"));

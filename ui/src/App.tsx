@@ -280,6 +280,7 @@ export default function App() {
   const [copiedReport, setCopiedReport] = useState(false);
 
   const [wsConnected, setWsConnected] = useState(false);
+  const [sourceMode, setSourceMode] = useState<"synthetic" | "webcam" | "image" | "video">("synthetic");
   const [webcamActive, setWebcamActive] = useState(false);
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [selectedCamId, setSelectedCamId] = useState<string>("");
@@ -326,6 +327,7 @@ export default function App() {
         if (data.mask_mode) setMaskMode(data.mask_mode);
         if (data.mask_scale) setMaskScale(data.mask_scale);
         if (data.demo_scene) setDemoScene(data.demo_scene);
+        if (data.source_mode) setSourceMode(data.source_mode);
         if (data.source_label) setSourceLabel(data.source_label);
       })
       .catch(() => setNotice("Connecting to local engine..."));
@@ -665,13 +667,20 @@ export default function App() {
     updateStage(id, { enabled: true, params: { ...def.params } });
   };
 
-  const runFullBenchmark = async () => {
+  const runFullBenchmark = async (targetRes: string = resolution) => {
     setDrawerOpen(true);
     setDrawerTab("benchmark");
     setBenchRunning(true);
     try {
-      const res = await fetch(`/api/benchmark/run?res=${resolution}`, { method: "POST" });
+      const res = await fetch(`/api/benchmark/run?res=${encodeURIComponent(targetRes)}`, { method: "POST" });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setNotice(`Benchmark failed: ${err.detail || err.error || res.statusText}`);
+        return;
+      }
       setBenchResult(await res.json());
+    } catch {
+      setNotice("Benchmark request failed — ensure local backend is running.");
     } finally {
       setBenchRunning(false);
     }
@@ -697,36 +706,54 @@ export default function App() {
 
   const handleMediaUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch("/api/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (data.ok) {
-      setWebcamActive(false);
-      setSourceLabel(file.name);
-      setNotice(`Loaded ${data.mode === "video" ? "video loop" : "image"}: ${file.name}`);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        if (webcamActive) {
+          const stream = webcamVideoRef.current?.srcObject as MediaStream | null;
+          stream?.getTracks().forEach((t) => t.stop());
+          webcamWsRef.current?.close();
+          setWebcamActive(false);
+        }
+        setSourceMode(data.mode === "video" ? "video" : "image");
+        setSourceLabel(file.name);
+        setNotice(`Loaded ${data.mode === "video" ? "video loop" : "image"}: ${file.name}`);
+      } else {
+        setNotice(`Media load failed: ${data.error || res.statusText}`);
+      }
+    } catch {
+      setNotice("Failed to upload media file.");
     }
   };
 
   const handleCubeUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch("/api/lut/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (data.ok) {
-      setPresets((p) => (p.includes(data.preset) ? p : [...p, data.preset]));
-      setCustomLuts((c) => [...c.filter((x) => x.id !== data.preset), { id: data.preset, title: data.title, size: data.size }]);
-      updateStageParam("stage-color", "preset", data.preset);
-      setNotice(`Loaded .cube LUT: ${data.title} (${data.size}³)`);
-    } else {
-      setNotice(`LUT error: ${data.error}`);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/lut/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setPresets((p) => (p.includes(data.preset) ? p : [...p, data.preset]));
+        setCustomLuts((c) => [...c.filter((x) => x.id !== data.preset), { id: data.preset, title: data.title, size: data.size }]);
+        updateStageParam("stage-color", "preset", data.preset);
+        setNotice(`Loaded .cube LUT: ${data.title} (${data.size}³)`);
+      } else {
+        setNotice(`LUT error: ${data.error || res.statusText}`);
+      }
+    } catch {
+      setNotice("Failed to upload .cube LUT.");
     }
   };
 
-  const selectDemoScene = async (scene: DemoSceneKey) => {
+  const selectDemoScene = useCallback(async (scene: DemoSceneKey) => {
     if (webcamActive) {
       const stream = webcamVideoRef.current?.srcObject as MediaStream | null;
       stream?.getTracks().forEach((t) => t.stop());
@@ -734,13 +761,23 @@ export default function App() {
       setWebcamActive(false);
     }
     setDemoScene(scene);
-    const res = await fetch(`/api/reset-pattern?scene=${scene}`, { method: "POST" });
-    const data = await res.json();
-    setSourceLabel(data.source_label || "Studio Lens");
-    setNotice(null);
-  };
+    setSourceMode("synthetic");
+    try {
+      const res = await fetch(`/api/reset-pattern?scene=${scene}`, { method: "POST" });
+      const data = await res.json();
+      setSourceLabel(data.source_label || "Studio Lens");
+      setNotice(null);
+    } catch {
+      setNotice("Unable to switch scene — check connection.");
+    }
+  }, [webcamActive]);
 
   const startWebcamStream = async (deviceId?: string) => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setWebcamActive(false);
+      setNotice("Webcam requires HTTPS or localhost — staying on demo scene.");
+      return;
+    }
     try {
       const existing = webcamVideoRef.current?.srcObject as MediaStream | null;
       existing?.getTracks().forEach((t) => t.stop());
@@ -751,6 +788,15 @@ export default function App() {
           : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
       };
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      const track = stream.getVideoTracks()[0];
+      if (track) {
+        track.onended = () => {
+          setWebcamActive(false);
+          setSourceMode("synthetic");
+          setNotice("Camera stream ended — returned to demo scene.");
+          void fetch(`/api/reset-pattern?scene=${demoScene}`, { method: "POST" });
+        };
+      }
       if (webcamVideoRef.current) {
         webcamVideoRef.current.srcObject = stream;
         await webcamVideoRef.current.play();
@@ -758,14 +804,15 @@ export default function App() {
       const devs = await navigator.mediaDevices.enumerateDevices();
       const vids = devs.filter((d) => d.kind === "videoinput");
       setCameras(vids);
-      const trackId = stream.getVideoTracks()[0]?.getSettings().deviceId || deviceId || "";
+      const trackId = track?.getSettings().deviceId || deviceId || "";
       setSelectedCamId(trackId);
       setWebcamActive(true);
+      setSourceMode("webcam");
       setSourceLabel("Live Webcam");
       setNotice(null);
     } catch {
       setWebcamActive(false);
-      setNotice("No webcam accessible or permission denied — staying on Studio Lens.");
+      setNotice("No webcam accessible or permission denied — staying on demo scene.");
     }
   };
 
@@ -871,7 +918,13 @@ export default function App() {
 
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#090A0D] text-[#E5E7EB] select-none">
-      <video ref={webcamVideoRef} className="hidden" muted playsInline />
+      <video
+        ref={webcamVideoRef}
+        className="fixed -left-[9999px] top-0 w-px h-px opacity-0 pointer-events-none"
+        muted
+        playsInline
+        autoPlay
+      />
       <input
         ref={mediaInputRef}
         type="file"
@@ -955,7 +1008,7 @@ export default function App() {
           </button>
 
           <button
-            onClick={runFullBenchmark}
+            onClick={() => runFullBenchmark(resolution)}
             disabled={benchRunning}
             className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 disabled:opacity-50"
           >
@@ -1000,7 +1053,7 @@ export default function App() {
                     key={sKey}
                     onClick={() => selectDemoScene(sKey)}
                     className={`px-2 py-0.5 rounded flex items-center gap-1 transition-colors ${
-                      !webcamActive && sourceLabel !== "Uploaded Image" && demoScene === sKey
+                      sourceMode === "synthetic" && demoScene === sKey
                         ? "bg-[#242834] text-white"
                         : "text-slate-400 hover:text-slate-200"
                     }`}
@@ -1044,6 +1097,17 @@ export default function App() {
                 <FileUp className="w-3 h-3" />
                 <span>Media</span>
               </button>
+
+              {(sourceMode === "image" || sourceMode === "video") && (
+                <button
+                  onClick={() => selectDemoScene(demoScene)}
+                  title={`Active: ${sourceLabel} — click to return to demo scene`}
+                  className="px-2 py-1 rounded text-[11px] bg-[#191C24] border border-emerald-500/35 text-emerald-300 hover:bg-[#232732] flex items-center gap-1 max-w-[140px]"
+                >
+                  <span className="truncate">{sourceLabel}</span>
+                  <span className="text-slate-400 hover:text-white">×</span>
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -1313,21 +1377,37 @@ export default function App() {
 
             {drawerOpen && drawerTab === "benchmark" && (
               <div className="p-3 border-t border-[#22252F] space-y-2 max-h-56 overflow-y-auto">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="text-slate-400">
                     {benchResult
                       ? `${benchResult.results.length} measurements completed`
-                      : "Click Benchmark in the top bar to compare all engines."}
+                      : "Compare Naive C++, OpenCV, AVX2 SIMD, CUDA, and Vulkan."}
                   </span>
-                  {benchResult && (
+                  <div className="flex items-center gap-1.5">
                     <button
-                      onClick={exportMarkdownReport}
-                      className="px-2.5 py-1 rounded bg-[#1A1C23] hover:bg-[#232732] border border-[#2B2F3B] text-[11px] flex items-center gap-1.5 text-emerald-300"
+                      onClick={() => runFullBenchmark(resolution)}
+                      disabled={benchRunning}
+                      className="px-2 py-1 rounded bg-[#1A1C23] hover:bg-[#232732] border border-[#2B2F3B] text-[11px] text-slate-200 disabled:opacity-50"
                     >
-                      {copiedReport ? <Copy className="w-3 h-3" /> : <Download className="w-3 h-3" />}
-                      <span>{copiedReport ? "Copied & Saved" : "Export Markdown"}</span>
+                      Run {resolution}
                     </button>
-                  )}
+                    <button
+                      onClick={() => runFullBenchmark("all")}
+                      disabled={benchRunning}
+                      className="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-[11px] text-emerald-300 disabled:opacity-50"
+                    >
+                      Run 1080p + 4K
+                    </button>
+                    {benchResult && (
+                      <button
+                        onClick={exportMarkdownReport}
+                        className="px-2.5 py-1 rounded bg-[#1A1C23] hover:bg-[#232732] border border-[#2B2F3B] text-[11px] flex items-center gap-1.5 text-emerald-300"
+                      >
+                        {copiedReport ? <Copy className="w-3 h-3" /> : <Download className="w-3 h-3" />}
+                        <span>{copiedReport ? "Copied & Saved" : "Export Markdown"}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {benchResult && (
@@ -1598,13 +1678,12 @@ export default function App() {
                             {showMaskOverlay ? "Hide Overlay" : "Show Overlay"}
                           </button>
                         </div>
-                        <div className="grid grid-cols-4 gap-1">
+                        <div className="grid grid-cols-3 gap-1">
                           {(
                             [
                               ["portrait", "Portrait"],
-                              ["spotlight", "Circle"],
-                              ["full_frame", "Full"],
-                              ["none", "None"],
+                              ["spotlight", "Center"],
+                              ["full_frame", "Full Frame"],
                             ] as const
                           ).map(([mode, label]) => (
                             <button

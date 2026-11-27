@@ -3,63 +3,94 @@ import React from "react";
 export const BrandLogo: React.FC = () => (
   <div className="flex items-center gap-2.5 select-none group">
     <svg
-      width="30"
-      height="30"
-      viewBox="0 0 32 32"
+      width="32"
+      height="32"
+      viewBox="0 0 36 36"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]"
+      className="shrink-0 drop-shadow-[0_2px_10px_rgba(16,185,129,0.18)]"
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id="vf_bg" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#252936" />
-          <stop offset="100%" stopColor="#12141B" />
+        <linearGradient id="vf_chassis" x1="3" y1="2" x2="33" y2="34" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#262A36" />
+          <stop offset="55%" stopColor="#141720" />
+          <stop offset="100%" stopColor="#0C0E13" />
         </linearGradient>
-        <linearGradient id="vf_emerald" x1="15" y1="7" x2="25" y2="24" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#34D399" />
-          <stop offset="100%" stopColor="#059669" />
+        <linearGradient id="vf_rim" x1="4" y1="3" x2="32" y2="33" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#64748B" stopOpacity="0.6" />
+          <stop offset="50%" stopColor="#334155" stopOpacity="0.25" />
+          <stop offset="100%" stopColor="#10B981" stopOpacity="0.45" />
         </linearGradient>
-        <linearGradient id="vf_silver" x1="7" y1="7" x2="17" y2="24" gradientUnits="userSpaceOnUse">
+        <linearGradient id="vf_wing_l" x1="8" y1="9" x2="18" y2="27" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#F8FAFC" />
-          <stop offset="100%" stopColor="#94A3B8" />
+          <stop offset="65%" stopColor="#CBD5E1" />
+          <stop offset="100%" stopColor="#64748B" />
+        </linearGradient>
+        <linearGradient id="vf_wing_r" x1="27" y1="9" x2="17" y2="28" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#6EE7B7" />
+          <stop offset="48%" stopColor="#10B981" />
+          <stop offset="100%" stopColor="#047857" />
+        </linearGradient>
+        <linearGradient id="vf_prism_core" x1="18" y1="9" x2="18" y2="22" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#059669" stopOpacity="0.15" />
         </linearGradient>
       </defs>
 
-      {/* Machined outer housing */}
-      <rect x="1.5" y="1.5" width="29" height="29" rx="7.5" fill="url(#vf_bg)" stroke="#333848" strokeWidth="1" />
-      <rect x="3.5" y="3.5" width="25" height="25" rx="5.5" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+      {/* Chamfered Octagonal Anodized Chassis */}
+      <polygon
+        points="9.5,2.5 26.5,2.5 33.5,9.5 33.5,26.5 26.5,33.5 9.5,33.5 2.5,26.5 2.5,9.5"
+        fill="url(#vf_chassis)"
+        stroke="url(#vf_rim)"
+        strokeWidth="1.1"
+      />
 
-      {/* Optical aperture ring arcs */}
+      {/* Inner Precision Milled Bevel */}
+      <polygon
+        points="10.8,4.8 25.2,4.8 31.2,10.8 31.2,25.2 25.2,31.2 10.8,31.2 4.8,25.2 4.8,10.8"
+        stroke="rgba(255,255,255,0.06)"
+        strokeWidth="0.9"
+      />
+
+      {/* Optical Reticle Registration Ticks */}
       <path
-        d="M9.5 6.5H7.5A1.5 1.5 0 0 0 6 8V10M22.5 6.5H24.5A1.5 1.5 0 0 1 26 8V10M26 22V24A1.5 1.5 0 0 1 24.5 25.5H22.5M6 22V24A1.5 1.5 0 0 0 7.5 25.5H9.5"
-        stroke="rgba(148,163,184,0.35)"
-        strokeWidth="1.2"
+        d="M18 5.4V7.2M18 28.8V30.6M5.4 18H7.2M28.8 18H30.6"
+        stroke="rgba(148,163,184,0.42)"
+        strokeWidth="1"
         strokeLinecap="round"
       />
 
-      {/* Interlocking Vector Prism 'V' */}
+      {/* Center Refracted Beam Core */}
+      <polygon points="14.2,9.8 21.8,9.8 18,21.5" fill="url(#vf_prism_core)" opacity="0.55" />
+
+      {/* Left Sculpted Wing (Brushed Titanium) */}
+      <polygon points="8.6,10.4 13.7,10.4 18,22.4 16.4,26.6" fill="url(#vf_wing_l)" />
+
+      {/* Deep Bevel Under-Cut Shadow */}
+      <polygon points="16.4,26.6 18,22.4 19.6,26.6" fill="#064E3B" opacity="0.85" />
+
+      {/* Right Sculpted Wing (Sapphire Emerald Prism) */}
+      <polygon points="27.4,10.4 22.3,10.4 16.4,26.6 19.8,26.6" fill="url(#vf_wing_r)" />
+
+      {/* Specular Edge Highlight on Right Blade */}
       <path
-        d="M8.5 9.5L13.2 9.5L16.3 18.2L14.2 22.8L8.5 9.5Z"
-        fill="url(#vf_silver)"
+        d="M22.3 10.4L19.8 26.6"
+        stroke="#A7F3D0"
+        strokeOpacity="0.55"
+        strokeWidth="0.7"
       />
-      <path
-        d="M23.5 9.5L18.8 9.5L14.2 22.8L17.8 22.8L23.5 9.5Z"
-        fill="url(#vf_emerald)"
-      />
-      {/* Specular optical glint */}
-      <circle cx="16" cy="11.5" r="1.35" fill="#38BDF8" />
     </svg>
 
     <div className="leading-none">
       <div className="flex items-center gap-1.5">
-        <span className="text-[14px] font-semibold tracking-[-0.02em] text-white">vecframe</span>
-        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-mono font-semibold tracking-wider text-emerald-400">
+        <span className="text-[14.5px] font-semibold tracking-[-0.025em] text-white">vecframe</span>
+        <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-500/25 text-[9px] font-mono font-semibold tracking-wider text-emerald-400">
           STUDIO
         </span>
       </div>
-      <div className="text-[10px] text-slate-500 mt-0.5 tracking-wide hidden sm:block">
-        deskcam accel engine
+      <div className="text-[9.5px] text-slate-500 mt-0.5 font-mono tracking-wide hidden sm:block">
+        CUDA · AVX2 · VULKAN
       </div>
     </div>
   </div>
