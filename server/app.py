@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 from fastapi import FastAPI, File, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
@@ -999,3 +999,14 @@ if UI_DIST.exists():
         if candidate.is_file():
             return FileResponse(candidate)
         return FileResponse(UI_DIST / "index.html")
+else:
+
+    @app.get("/", response_class=HTMLResponse)
+    def serve_fallback_index() -> HTMLResponse:
+        return HTMLResponse(
+            "<!doctype html><html><head><title>vecframe Studio</title></head>"
+            "<body style='background:#090A0D;color:#E5E7EB;font-family:system-ui;padding:2rem'>"
+            "<h1>vecframe Studio API is running</h1>"
+            "<p>Build the frontend bundle with <code>cd ui &amp;&amp; npm install &amp;&amp; npm run build</code>.</p>"
+            "</body></html>"
+        )

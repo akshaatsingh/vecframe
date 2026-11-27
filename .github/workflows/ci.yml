@@ -59,7 +59,7 @@ jobs:
             src/cpu_naive/naive_backend.cpp
 
       - name: Run CPU benchmark smoke test
-        run: python3 benchmarks/run_benchmarks.py --smoke --warmup 1 --iters 3
+        run: PYTHONPATH=build:. python3 benchmarks/run_benchmarks.py --smoke --warmup 1 --iters 3
 
   ui-typecheck-and-build:
     runs-on: ubuntu-24.04
