@@ -175,6 +175,10 @@ class AlignedBuffer {
   size_t capacity_ = 0;
 };
 
+// Allocates 64-byte aligned (or CUDA pinned when available) host memory.
+void* alloc_pinned_host(size_t bytes, bool& out_cuda_pinned);
+void free_pinned_host(void* ptr, bool cuda_pinned) noexcept;
+
 // Ring buffer of pinned host slots (uses cudaHostAlloc when CUDA is enabled, else aligned host).
 class PinnedRingBuffer {
  public:

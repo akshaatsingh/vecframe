@@ -209,4 +209,30 @@ PYBIND11_MODULE(_deskcam_accel, m) {
   m.def("probe_backends", &probe_backends);
   m.def("select_best_backend", &select_best_backend);
   m.def("backend_to_string", &backend_to_string, py::arg("backend"));
+  m.def(
+      "alloc_pinned",
+      [](int32_t height, int32_t width) {
+        if (height <= 0 || width <= 0) {
+          throw std::invalid_argument("height and width must be positive");
+        }
+        const size_t bytes = static_cast<size_t>(height) * static_cast<size_t>(width) * 4u;
+        bool is_cuda = false;
+        void* ptr = alloc_pinned_host(bytes, is_cuda);
+        struct PinnedOwner {
+          void* ptr;
+          bool is_cuda;
+        };
+        auto* owner = new PinnedOwner{ptr, is_cuda};
+        py::capsule free_when_done(owner, [](void* p) {
+          auto* o = static_cast<PinnedOwner*>(p);
+          free_pinned_host(o->ptr, o->is_cuda);
+          delete o;
+        });
+        return py::array_t<uint8_t>({height, width, 4},
+                                    {static_cast<py::ssize_t>(width) * 4,
+                                     static_cast<py::ssize_t>(4), static_cast<py::ssize_t>(1)},
+                                    static_cast<uint8_t*>(ptr), free_when_done);
+      },
+      py::arg("height"), py::arg("width"),
+      "Allocate a (H, W, 4) uint8 NumPy array backed by CUDA pinned host memory when available.");
 }

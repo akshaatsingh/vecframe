@@ -6,13 +6,13 @@ import deskcam_accel as da
 
 def test_zero_copy_python_buffer_protocol():
     h, w = 137, 93
-    src = np.zeros((h, w, 4), dtype=np.uint8)
+    src = da.alloc_pinned(h, w)
     src[:, :, 0] = 200
     src[:, :, 1] = 100
     src[:, :, 2] = 50
     src[:, :, 3] = 255
 
-    dst = np.empty_like(src)
+    dst = da.alloc_pinned(h, w)
     dst_ptr_before = dst.__array_interface__["data"][0]
 
     pipe = da.Pipeline(da.BackendType.AUTO)

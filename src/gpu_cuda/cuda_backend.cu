@@ -154,14 +154,16 @@ __global__ void gaussian_vert_mask_kernel(const float4* __restrict__ temp,
 constexpr int kBilatTileW = 16;
 constexpr int kBilatTileH = 16;
 
+template <int kStaticR>
 __global__ void bilateral_tiled_kernel(const uchar4* __restrict__ src,
                                        uchar4* __restrict__ dst,
                                        int width, int height,
                                        int src_stride_px, int dst_stride_px,
-                                       int radius, float inv_2sc2) {
-  __shared__ uchar4 s_patch[kBilatTileH + 2 * kMaxBilateralRadius]
-                           [kBilatTileW + 2 * kMaxBilateralRadius];
+                                       int dyn_radius, float inv_2sc2) {
+  __shared__ float4 s_patch[kBilatTileH + 2 * kMaxBilateralRadius]
+                           [kBilatTileW + 2 * kMaxBilateralRadius + 1];
 
+  const int radius = (kStaticR > 0) ? kStaticR : dyn_radius;
   const int tx = threadIdx.x;
   const int ty = threadIdx.y;
   const int gx = blockIdx.x * kBilatTileW + tx;
@@ -177,7 +179,9 @@ __global__ void bilateral_tiled_kernel(const uchar4* __restrict__ src,
     const int row_base = sy * src_stride_px;
     for (int lx = tx; lx < patch_w; lx += kBilatTileW) {
       const int sx = min(width - 1, max(0, tile_x0 + lx));
-      s_patch[ly][lx] = src[row_base + sx];
+      const uchar4 p = __ldg(&src[row_base + sx]);
+      s_patch[ly][lx] = make_float4(static_cast<float>(p.x), static_cast<float>(p.y),
+                                    static_cast<float>(p.z), static_cast<float>(p.w));
     }
   }
   __syncthreads();
@@ -185,10 +189,10 @@ __global__ void bilateral_tiled_kernel(const uchar4* __restrict__ src,
   if (gx < width && gy < height) {
     const int cx = tx + radius;
     const int cy = ty + radius;
-    const uchar4 center = s_patch[cy][cx];
-    const float c0 = static_cast<float>(center.x);
-    const float c1 = static_cast<float>(center.y);
-    const float c2 = static_cast<float>(center.z);
+    const float4 center = s_patch[cy][cx];
+    const float c0 = center.x;
+    const float c1 = center.y;
+    const float c2 = center.z;
 
     float sum0 = 0.0f;
     float sum1 = 0.0f;
@@ -196,34 +200,46 @@ __global__ void bilateral_tiled_kernel(const uchar4* __restrict__ src,
     float w_sum = 0.0f;
     const int ksize = 2 * radius + 1;
 
-    for (int dy = -radius; dy <= radius; ++dy) {
-      const int sp_row = (dy + radius) * ksize;
-      for (int dx = -radius; dx <= radius; ++dx) {
-        const uchar4 p = s_patch[cy + dy][cx + dx];
-        const float p0 = static_cast<float>(p.x);
-        const float p1 = static_cast<float>(p.y);
-        const float p2 = static_cast<float>(p.z);
-
-        const float d0 = p0 - c0;
-        const float d1 = p1 - c1;
-        const float d2 = p2 - c2;
-        const float dist2 = fmaf(d0, d0, fmaf(d1, d1, d2 * d2));
-
-        const float w_sp = c_bilateral_spatial[sp_row + (dx + radius)];
-        const float w_rng = __expf(-dist2 * inv_2sc2);
-        const float wt = w_sp * w_rng;
-
-        sum0 = fmaf(p0, wt, sum0);
-        sum1 = fmaf(p1, wt, sum1);
-        sum2 = fmaf(p2, wt, sum2);
-        w_sum += wt;
+    if constexpr (kStaticR > 0) {
+#pragma unroll
+      for (int dy = -kStaticR; dy <= kStaticR; ++dy) {
+        const int sp_row = (dy + kStaticR) * ksize;
+#pragma unroll
+        for (int dx = -kStaticR; dx <= kStaticR; ++dx) {
+          const float4 p = s_patch[cy + dy][cx + dx];
+          const float d0 = p.x - c0;
+          const float d1 = p.y - c1;
+          const float d2 = p.z - c2;
+          const float dist2 = fmaf(d0, d0, fmaf(d1, d1, d2 * d2));
+          const float wt = c_bilateral_spatial[sp_row + (dx + kStaticR)] * __expf(-dist2 * inv_2sc2);
+          sum0 = fmaf(p.x, wt, sum0);
+          sum1 = fmaf(p.y, wt, sum1);
+          sum2 = fmaf(p.z, wt, sum2);
+          w_sum += wt;
+        }
+      }
+    } else {
+      for (int dy = -radius; dy <= radius; ++dy) {
+        const int sp_row = (dy + radius) * ksize;
+        for (int dx = -radius; dx <= radius; ++dx) {
+          const float4 p = s_patch[cy + dy][cx + dx];
+          const float d0 = p.x - c0;
+          const float d1 = p.y - c1;
+          const float d2 = p.z - c2;
+          const float dist2 = fmaf(d0, d0, fmaf(d1, d1, d2 * d2));
+          const float wt = c_bilateral_spatial[sp_row + (dx + radius)] * __expf(-dist2 * inv_2sc2);
+          sum0 = fmaf(p.x, wt, sum0);
+          sum1 = fmaf(p.y, wt, sum1);
+          sum2 = fmaf(p.z, wt, sum2);
+          w_sum += wt;
+        }
       }
     }
 
     const float inv_w = w_sum > 1e-7f ? (1.0f / w_sum) : 1.0f;
     dst[gy * dst_stride_px + gx] =
         make_uchar4(clamp_u8_dev(sum0 * inv_w), clamp_u8_dev(sum1 * inv_w),
-                    clamp_u8_dev(sum2 * inv_w), center.w);
+                    clamp_u8_dev(sum2 * inv_w), static_cast<uint8_t>(center.w));
   }
 }
 
@@ -450,8 +466,26 @@ class CudaBackend final : public IFilterBackend {
     uint8_t* pinned_in = ring_.acquire_slot(frame_counter_);
     uint8_t* pinned_out = ring_.acquire_slot(frame_counter_ + 1);
 
-    // Pack host input to pinned staging slot if not already device/pinned tightly packed
-    if (src.memory_space == MemorySpace::HOST) {
+    // Zero-memcpy fast path if caller's host buffer is already CUDA-pinned (e.g. alloc_pinned)
+    auto is_cuda_pinned_ptr = [](const void* ptr) -> bool {
+      cudaPointerAttributes attr{};
+      if (cudaPointerGetAttributes(&attr, ptr) == cudaSuccess) {
+        return attr.type == cudaMemoryTypeHost;
+      }
+      cudaGetLastError();  // Clear non-registered error state
+      return false;
+    };
+
+    const bool src_is_pinned =
+        (src.memory_space == MemorySpace::PINNED) ||
+        (src.memory_space == MemorySpace::HOST && src.is_tightly_packed() &&
+         is_cuda_pinned_ptr(src.data));
+    const bool dst_is_pinned =
+        (dst.memory_space == MemorySpace::PINNED) ||
+        (dst.memory_space == MemorySpace::HOST && dst.is_tightly_packed() &&
+         is_cuda_pinned_ptr(dst.data));
+
+    if (src.memory_space == MemorySpace::HOST && !src_is_pinned) {
       if (src.is_tightly_packed()) {
         std::memcpy(pinned_in, src.data, packed_bytes);
       } else {
@@ -462,8 +496,7 @@ class CudaBackend final : public IFilterBackend {
       }
     }
 
-    const void* h2d_src =
-        (src.memory_space == MemorySpace::PINNED && src.is_tightly_packed()) ? src.data : pinned_in;
+    const void* h2d_src = (src_is_pinned && src.is_tightly_packed()) ? src.data : pinned_in;
 
     cuda_check(cudaEventRecord(ev_h2d_start_, stream), "ev_h2d_start");
     if (src.memory_space == MemorySpace::DEVICE && src.is_tightly_packed()) {
@@ -502,8 +535,7 @@ class CudaBackend final : public IFilterBackend {
     }
     cuda_check(cudaEventRecord(ev_kern_end_, stream), "ev_kern_end");
 
-    void* d2h_dst =
-        (dst.memory_space == MemorySpace::PINNED && dst.is_tightly_packed()) ? dst.data : pinned_out;
+    void* d2h_dst = (dst_is_pinned && dst.is_tightly_packed()) ? dst.data : pinned_out;
     cuda_check(cudaEventRecord(ev_d2h_start_, stream), "ev_d2h_start");
     if (dst.memory_space == MemorySpace::DEVICE && dst.is_tightly_packed()) {
       cuda_check(cudaMemcpyAsync(dst.data, cur_out, packed_bytes, cudaMemcpyDeviceToDevice, stream),
@@ -515,7 +547,7 @@ class CudaBackend final : public IFilterBackend {
     cuda_check(cudaEventRecord(ev_d2h_end_, stream), "ev_d2h_end");
     cuda_check(cudaStreamSynchronize(stream), "stream sync");
 
-    if (dst.memory_space == MemorySpace::HOST) {
+    if (dst.memory_space == MemorySpace::HOST && !dst_is_pinned) {
       if (dst.is_tightly_packed()) {
         std::memcpy(dst.data, pinned_out, packed_bytes);
       } else {
@@ -682,7 +714,23 @@ class CudaBackend final : public IFilterBackend {
                    "copy spatial lut");
         dim3 b(kBilatTileW, kBilatTileH);
         dim3 g((w + kBilatTileW - 1) / kBilatTileW, (h + kBilatTileH - 1) / kBilatTileH);
-        bilateral_tiled_kernel<<<g, b, 0, stream>>>(d_in, d_out, w, h, w, w, r, inv_2sc2);
+        switch (r) {
+          case 1:
+            bilateral_tiled_kernel<1><<<g, b, 0, stream>>>(d_in, d_out, w, h, w, w, r, inv_2sc2);
+            break;
+          case 2:
+            bilateral_tiled_kernel<2><<<g, b, 0, stream>>>(d_in, d_out, w, h, w, w, r, inv_2sc2);
+            break;
+          case 3:
+            bilateral_tiled_kernel<3><<<g, b, 0, stream>>>(d_in, d_out, w, h, w, w, r, inv_2sc2);
+            break;
+          case 4:
+            bilateral_tiled_kernel<4><<<g, b, 0, stream>>>(d_in, d_out, w, h, w, w, r, inv_2sc2);
+            break;
+          default:
+            bilateral_tiled_kernel<0><<<g, b, 0, stream>>>(d_in, d_out, w, h, w, w, r, inv_2sc2);
+            break;
+        }
         break;
       }
       case FilterType::COLOR_GRADE: {
