@@ -94,7 +94,7 @@ class StudioEngineState:
         self.include_histogram = True
         self.demo_scene = "portrait"
         self.source_mode = "synthetic"  # "synthetic" | "image" | "video" | "webcam"
-        self.source_label = "Studio Portrait"
+        self.source_label = "Studio Lens"
 
         self.custom_image_rgba: np.ndarray | None = None
         self._video_cap: Any = None
@@ -186,11 +186,11 @@ class StudioEngineState:
             d_mon = np.maximum(np.abs(nx) / 0.22, np.abs(ny - 0.56) / 0.24)
             alpha = np.clip((1.04 - d_mon) / 0.08, 0.0, 1.0)
         else:
-            head_d = np.sqrt((nx / 0.095) ** 2 + ((ny - 0.34) / 0.175) ** 2)
-            neck_d = np.sqrt((nx / 0.048) ** 2 + ((ny - 0.50) / 0.12) ** 2)
-            sh_d = np.sqrt((nx / 0.22) ** 2 + ((ny - 0.88) / 0.34) ** 2)
-            dist = np.minimum(head_d, np.minimum(neck_d, sh_d))
-            alpha = np.clip((1.05 - dist) / 0.10, 0.0, 1.0)
+            # Foreground cinema camera body + lens + desk slate silhouette mask
+            cam_body = np.maximum(np.abs(nx) / 0.19, np.abs(ny - 0.56) / 0.23)
+            lens_barrel = np.sqrt((nx / 0.14) ** 2 + ((ny - 0.53) / 0.24) ** 2)
+            dist = np.minimum(cam_body, lens_barrel)
+            alpha = np.clip((1.06 - dist) / 0.08, 0.0, 1.0)
         self._mask_frame = np.ascontiguousarray((alpha * 255.0).astype(np.uint8))
 
     def _ensure_resolution(self, res_key: str) -> None:
@@ -325,114 +325,105 @@ class StudioEngineState:
             out[:, :, 3] = 255
             return np.ascontiguousarray(out)
 
-        # Default "portrait": Smooth anti-aliased Atmospheric Studio Portrait
-        # Layered room ambient + window light streaks + acoustic wood wall + soft bokeh orbs
-        r = np.broadcast_to(16.0 + 18.0 * (1.0 - y), (h, w)).copy()
-        g = np.broadcast_to(19.0 + 21.0 * (1.0 - y), (h, w)).copy()
-        b = np.broadcast_to(27.0 + 29.0 * (1.0 - y), (h, w)).copy()
+        # Default "portrait" -> Cinema Prime Lens & Studio Desk Still-Life (photoreal-inspired AA)
+        # Warm tungsten & cool slate studio room with architectural slats, window blinds, & bokeh
+        r = np.broadcast_to(14.0 + 16.0 * (1.0 - y), (h, w)).copy()
+        g = np.broadcast_to(17.0 + 19.0 * (1.0 - y), (h, w)).copy()
+        b = np.broadcast_to(24.0 + 28.0 * (1.0 - y), (h, w)).copy()
 
-        # Left sunlit studio window slats (smooth AA edge)
-        win_mask = (1.0 - _smoothstep(0.33, 0.37, x)) * (1.0 - _smoothstep(0.68, 0.72, y))
-        slats = np.clip(0.5 + 0.5 * np.sin(y * 58.0), 0.0, 1.0) ** 1.3
-        win_falloff = np.exp(-((x - 0.15) ** 2) * 16.0)
-        r += win_mask * slats * win_falloff * 48.0
+        # Left cool studio window blinds & atmospheric volumetric beam
+        win_mask = (1.0 - _smoothstep(0.34, 0.42, x)) * (1.0 - _smoothstep(0.68, 0.74, y))
+        slats = np.clip(0.5 + 0.5 * np.sin(y * 52.0), 0.0, 1.0) ** 1.35
+        win_falloff = np.exp(-((x - 0.15) ** 2) * 14.0)
+        r += win_mask * slats * win_falloff * 44.0
         g += win_mask * slats * win_falloff * 74.0
-        b += win_mask * slats * win_falloff * 116.0
+        b += win_mask * slats * win_falloff * 118.0
 
-        # Right acoustic oak slats
-        slat_mask = _smoothstep(0.57, 0.60, x) * (1.0 - _smoothstep(0.75, 0.78, y))
-        slat_rib = 0.5 + 0.5 * np.sin(x * 230.0)
-        r = r + slat_mask * (10.0 + slat_rib * 20.0)
-        g = g + slat_mask * (7.0 + slat_rib * 14.0)
+        # Right acoustic wood slats
+        slat_mask = _smoothstep(0.58, 0.62, x) * (1.0 - _smoothstep(0.72, 0.76, y))
+        slat_rib = 0.5 + 0.5 * np.sin(x * 210.0)
+        r = r + slat_mask * (12.0 + slat_rib * 24.0)
+        g = g + slat_mask * (8.0 + slat_rib * 16.0)
         b = b + slat_mask * (5.0 + slat_rib * 10.0)
 
-        # Desk plane with smooth horizon blend
-        desk_a = _smoothstep(0.775, 0.785, y)
-        desk_grad = np.clip((y - 0.78) / 0.22, 0.0, 1.0)
-        r, g, b = _blend_layer(r, g, b, 26.0 + 16.0 * (1.0 - desk_grad), 25.0 + 13.0 * (1.0 - desk_grad), 30.0 + 15.0 * (1.0 - desk_grad), desk_a)
-
-        # Practical studio bokeh light orbs
+        # Background practical studio bokeh orbs (creamy optical bokeh under Gaussian blur!)
         for ox, oy, rad, col, strength in [
-            (0.16, 0.25, 0.042, (255, 168, 76), 0.95),
-            (0.24, 0.39, 0.024, (255, 200, 120), 0.72),
-            (0.11, 0.53, 0.026, (72, 180, 255), 0.80),
-            (0.81, 0.26, 0.050, (255, 145, 65), 0.95),
-            (0.88, 0.43, 0.028, (90, 210, 240), 0.80),
-            (0.74, 0.57, 0.022, (255, 185, 105), 0.68),
-            (0.84, 0.67, 0.032, (255, 120, 90), 0.62),
+            (0.15, 0.24, 0.044, (255, 165, 72), 0.95),
+            (0.24, 0.40, 0.025, (255, 205, 130), 0.72),
+            (0.10, 0.54, 0.028, (72, 185, 255), 0.82),
+            (0.82, 0.25, 0.052, (255, 140, 65), 0.95),
+            (0.89, 0.43, 0.030, (86, 212, 240), 0.80),
+            (0.74, 0.56, 0.022, (255, 185, 105), 0.68),
+            (0.85, 0.65, 0.034, (255, 115, 85), 0.62),
         ]:
             d2 = ((x - ox) * aspect) ** 2 + (y - oy) ** 2
-            core = np.clip(1.0 - d2 / (rad * rad), 0.0, 1.0) ** 0.75
-            halo = np.exp(-d2 / (rad * rad * 6.5)) * 0.40
+            core = np.clip(1.0 - d2 / (rad * rad), 0.0, 1.0) ** 0.78
+            halo = np.exp(-d2 / (rad * rad * 6.5)) * 0.42
             w_orb = (core + halo) * strength
             r = np.clip(r + w_orb * col[0], 0, 255)
             g = np.clip(g + w_orb * col[1], 0, 255)
             b = np.clip(b + w_orb * col[2], 0, 255)
 
-        # Foreground 3D-lit bust with smooth AA edges (`_smoothstep` over ~1.5px!)
+        # Brushed dark walnut studio desk plane with soft contact shadow
+        desk_a = _smoothstep(0.735, 0.745, y)
+        desk_grad = np.clip((y - 0.74) / 0.26, 0.0, 1.0)
+        wood = np.sin(y * 165.0 + np.sin(x * 14.0) * 1.6) * 3.8 + rng.normal(0.0, 1.8, (h, w)).astype(np.float32)
+        dr = 38.0 + 18.0 * (1.0 - desk_grad) + wood
+        dg = 30.0 + 13.0 * (1.0 - desk_grad) + wood * 0.75
+        db = 28.0 + 12.0 * (1.0 - desk_grad) + wood * 0.6
+        # Soft contact shadow under cinema camera
+        cam_shadow = np.exp(-(((x - 0.5) / 0.18) ** 2 + ((y - 0.785) / 0.035) ** 2)) * 0.65
+        dr *= 1.0 - cam_shadow
+        dg *= 1.0 - cam_shadow
+        db *= 1.0 - cam_shadow
+        r, g, b = _blend_layer(r, g, b, dr, dg, db, desk_a)
+
+        # Foreground Anamorphic Cinema Camera Body (chamfered anodized aluminum)
         nx = x - 0.5
-        head_r = np.sqrt((nx / 0.088) ** 2 + ((y - 0.345) / 0.165) ** 2)
-        hair_r = np.sqrt((nx / 0.095) ** 2 + ((y - 0.290) / 0.140) ** 2)
-        neck_r = np.sqrt((nx / 0.044) ** 2 + ((y - 0.51) / 0.11) ** 2)
-        sh_r = np.sqrt((nx / 0.215) ** 2 + ((y - 0.88) / 0.33) ** 2)
+        ny = y - 0.53
+        body_d = np.maximum(np.abs(nx) / 0.165, np.abs(ny - 0.02) / 0.195)
+        body_a = 1.0 - _smoothstep(0.98, 1.01, body_d)
+        body_bevel = np.clip(1.0 - np.maximum(0.0, body_d - 0.88) / 0.12, 0.35, 1.0)
+        metal_grain = rng.normal(0.0, 3.2, (h, w)).astype(np.float32)
+        key_grad = np.clip(0.72 - 0.85 * nx - 0.65 * ny, 0.25, 1.2)
+        br = 34.0 * key_grad * body_bevel + metal_grain
+        bg_c = 37.0 * key_grad * body_bevel + metal_grain
+        bb = 44.0 * key_grad * body_bevel + metal_grain
+        # Top handle & red cinema tally light
+        tally_d = np.sqrt(((nx - 0.115) * aspect / 0.015) ** 2 + ((ny + 0.13) / 0.015) ** 2)
+        tally_a = 1.0 - _smoothstep(0.8, 1.1, tally_d)
+        br, bg_c, bb = _blend_layer(br, bg_c, bb, 240.0, 52.0, 58.0, tally_a)
+        r, g, b = _blend_layer(r, g, b, br, bg_c, bb, body_a)
 
-        face_nz = np.sqrt(np.maximum(0.0, 1.0 - np.minimum(1.0, head_r * head_r)))
-        key_dot = np.clip(-0.55 * (nx / 0.088) - 0.42 * ((y - 0.345) / 0.165) + 0.74 * face_nz, 0.18, 1.0)
-        rim = (np.clip(1.0 - face_nz, 0.0, 1.0) ** 2.2) * np.clip(nx / 0.05 + 0.3, 0.0, 1.0)
-        micro_grain = rng.normal(0.0, 4.8, size=(h, w)).astype(np.float32)
+        # Precision Multi-Ring Cinema Prime Lens (center focal subject!)
+        lr = np.sqrt((nx * aspect) ** 2 + ny ** 2)
+        ang = np.arctan2(ny, nx * aspect)
+        # Outer knurled focus barrel
+        barrel_a = 1.0 - _smoothstep(0.228, 0.233, lr)
+        knurl = np.sin(ang * 90.0) * 8.0 * _smoothstep(0.185, 0.192, lr) * (1.0 - _smoothstep(0.222, 0.228, lr))
+        ring_spec = (0.55 + 0.45 * np.cos(ang + 0.8)) * 28.0
+        bar_r = 26.0 + ring_spec + knurl + metal_grain * 0.7
+        bar_g = 28.0 + ring_spec + knurl + metal_grain * 0.7
+        bar_b = 34.0 + ring_spec * 1.15 + knurl + metal_grain * 0.7
+        # Subtle cyan/emerald cinema lens markings ring
+        accent_ring = _smoothstep(0.172, 0.175, lr) * (1.0 - _smoothstep(0.178, 0.181, lr))
+        bar_r, bar_g, bar_b = _blend_layer(bar_r, bar_g, bar_b, 48.0, 196.0, 142.0, accent_ring * 0.85)
+        r, g, b = _blend_layer(r, g, b, bar_r, bar_g, bar_b, barrel_a)
 
-        skin_r = 228.0 * key_dot + 32.0 * rim + micro_grain
-        skin_g = 172.0 * key_dot + 48.0 * rim + micro_grain * 0.8
-        skin_b = 144.0 * key_dot + 72.0 * rim + micro_grain * 0.7
+        # Inner stepped aperture bezel + multi-coated optical glass element
+        glass_r = lr / 0.148
+        glass_a = 1.0 - _smoothstep(0.985, 1.01, glass_r)
+        # Multi-coating iridescent reflection (teal/magenta/amber optical flares)
+        coat_1 = np.exp(-((nx * aspect + 0.045) ** 2 + (ny + 0.045) ** 2) / 0.0045)
+        coat_2 = np.exp(-((nx * aspect - 0.052) ** 2 + (ny - 0.042) ** 2) / 0.0065)
+        coat_3 = np.exp(-((nx * aspect - 0.015) ** 2 + (ny + 0.068) ** 2) / 0.0020)
+        iris_ring = _smoothstep(0.42, 0.45, glass_r) * (1.0 - _smoothstep(0.48, 0.51, glass_r))
+        gr = 10.0 + coat_1 * 48.0 + coat_2 * 135.0 + coat_3 * 220.0 + iris_ring * 24.0
+        gg = 14.0 + coat_1 * 175.0 + coat_2 * 64.0 + coat_3 * 210.0 + iris_ring * 28.0
+        gb = 22.0 + coat_1 * 195.0 + coat_2 * 185.0 + coat_3 * 245.0 + iris_ring * 34.0
+        r, g, b = _blend_layer(r, g, b, gr, gg, gb, glass_a)
 
-        # Shoulders (textured charcoal knitwear + crisp shirt collar)
-        sh_alpha = 1.0 - _smoothstep(0.985, 1.015, sh_r)
-        sh_nz = np.sqrt(np.maximum(0.0, 1.0 - np.minimum(1.0, sh_r * sh_r)))
-        sh_shade = 0.36 + 0.64 * sh_nz
-        weave = 2.8 * np.sin(x * 300.0) * np.sin(y * 300.0)
-        jack_r = 38.0 * sh_shade + weave + 24.0 * rim
-        jack_g = 44.0 * sh_shade + weave + 34.0 * rim
-        jack_b = 58.0 * sh_shade + weave + 48.0 * rim
-
-        collar_w = 0.044 + np.maximum(0.0, y - 0.55) * 0.18
-        collar_a = (1.0 - _smoothstep(collar_w - 0.003, collar_w + 0.003, np.abs(nx))) * _smoothstep(0.55, 0.56, y) * (
-            1.0 - _smoothstep(0.67, 0.68, y)
-        )
-        jack_r, jack_g, jack_b = _blend_layer(jack_r, jack_g, jack_b, 214.0 * sh_shade, 218.0 * sh_shade, 226.0 * sh_shade, collar_a)
-        r, g, b = _blend_layer(r, g, b, jack_r, jack_g, jack_b, sh_alpha)
-
-        # Neck with chin shadow
-        neck_alpha = (1.0 - _smoothstep(0.96, 1.02, neck_r)) * (1.0 - _smoothstep(0.59, 0.61, y))
-        chin_shadow = _smoothstep(0.46, 0.54, y) * 0.35 + 0.65
-        r, g, b = _blend_layer(r, g, b, skin_r * 0.85 * chin_shadow, skin_g * 0.82 * chin_shadow, skin_b * 0.82 * chin_shadow, neck_alpha)
-
-        # Face
-        face_alpha = 1.0 - _smoothstep(0.985, 1.015, head_r)
-        r, g, b = _blend_layer(r, g, b, skin_r, skin_g, skin_b, face_alpha)
-
-        # Anti-aliased Glasses frames + lens reflection
-        lens_l = np.sqrt(((nx + 0.032) / 0.023) ** 2 + ((y - 0.325) / 0.026) ** 2)
-        lens_r = np.sqrt(((nx - 0.032) / 0.023) ** 2 + ((y - 0.325) / 0.026) ** 2)
-        glint_a = ((1.0 - _smoothstep(0.84, 0.90, lens_l)) + (1.0 - _smoothstep(0.84, 0.90, lens_r))) * (
-            1.0 - _smoothstep(0.010, 0.018, np.abs(nx * 1.4 + (y - 0.32)))
-        )
-        r, g, b = _blend_layer(r, g, b, np.minimum(255.0, r + 35.0), np.minimum(255.0, g + 42.0), np.minimum(255.0, b + 52.0), np.clip(glint_a, 0.0, 1.0) * 0.7)
-
-        frame_l = _smoothstep(0.84, 0.89, lens_l) * (1.0 - _smoothstep(1.01, 1.06, lens_l))
-        frame_r = _smoothstep(0.84, 0.89, lens_r) * (1.0 - _smoothstep(1.01, 1.06, lens_r))
-        bridge_a = (1.0 - _smoothstep(0.008, 0.012, np.abs(nx))) * (1.0 - _smoothstep(0.002, 0.005, np.abs(y - 0.320)))
-        frame_a = np.clip(frame_l + frame_r + bridge_a, 0.0, 1.0)
-        r, g, b = _blend_layer(r, g, b, 24.0, 26.0, 32.0, frame_a)
-
-        # Hair cap (smooth AA boundary)
-        hair_alpha = (1.0 - _smoothstep(0.97, 1.02, hair_r)) * (
-            (1.0 - _smoothstep(0.275, 0.305, y)) + _smoothstep(0.90, 0.95, head_r)
-        )
-        hair_alpha = np.clip(hair_alpha, 0.0, 1.0)
-        hair_spec = np.exp(-((nx + 0.028) ** 2 / 0.0018 + (y - 0.21) ** 2 / 0.0025)) * 55.0
-        r, g, b = _blend_layer(r, g, b, 32.0 + hair_spec + 20.0 * rim, 30.0 + hair_spec * 0.85 + 24.0 * rim, 36.0 + hair_spec * 0.75 + 34.0 * rim, hair_alpha)
-
-        # Compact studio color calibration card at bottom-right
+        # Compact studio color calibration card on lower-right walnut desk
         swatches = [(214, 66, 62), (236, 158, 56), (72, 188, 126), (54, 162, 220), (158, 102, 218), (236, 238, 242)]
         for idx, (sr_c, sg_c, sb_c) in enumerate(swatches):
             sx0, sx1 = 0.76 + idx * 0.032, 0.788 + idx * 0.032
@@ -912,7 +903,7 @@ def reset_pattern(scene: str = "portrait") -> dict[str, Any]:
             engine.demo_scene = scene
         engine.source_mode = "synthetic"
         engine.source_label = (
-            "Studio Portrait"
+            "Studio Lens"
             if engine.demo_scene == "portrait"
             else ("Loft & Display" if engine.demo_scene == "loft" else "Calibration Chart")
         )

@@ -7,7 +7,7 @@
   body,
   #root {
     height: 100%;
-    background-color: #0d0e12;
+    background-color: #090a0d;
     color: #e5e7eb;
     font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   }
@@ -17,35 +17,34 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Precision studio fader */
+/* Tactile workstation fader (track fill supplied dynamically inline) */
 input[type="range"].studio-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 3px;
-  border-radius: 2px;
-  background: #2a2d37;
+  height: 4px;
+  border-radius: 999px;
   outline: none;
+  cursor: pointer;
 }
 
 input[type="range"].studio-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-  background: #f3f4f6;
-  border: 1px solid #0d0e12;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 2px solid #12141a;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
   cursor: pointer;
-  transition: background-color 120ms ease, transform 100ms ease;
+  transition: transform 100ms ease, background-color 120ms ease;
 }
 
 input[type="range"].studio-slider::-webkit-slider-thumb:hover {
-  background: #22c55e;
-  transform: scale(1.1);
+  background: #34d399;
+  transform: scale(1.14);
 }
 
-/* Subtle custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
