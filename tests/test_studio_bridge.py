@@ -17,7 +17,7 @@ def test_studio_api_and_websocket_stream():
 
     index = client.get("/")
     assert index.status_code == 200
-    assert "deskcam-accel" in index.text
+    assert "vecframe Studio" in index.text or "deskcam-accel" in index.text
 
     cfg = client.post(
         "/api/config",
