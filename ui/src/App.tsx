@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Activity,
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   BarChart3,
   Camera,
@@ -89,6 +90,7 @@ interface StudioLook {
   id: string;
   label: string;
   desc: string;
+  accent: string;
   maskMode: MaskMode;
   stages: FilterStageConfig[];
 }
@@ -97,7 +99,8 @@ const STUDIO_LOOKS: StudioLook[] = [
   {
     id: "podcast",
     label: "Studio Clean",
-    desc: "Natural skin + soft backdrop",
+    desc: "Natural skin + soft bokeh",
+    accent: "#38BDF8",
     maskMode: "portrait",
     stages: [
       { id: "stage-gaussian", type: "gaussian", enabled: true, params: { radius: 9, sigma: 4.5 } },
@@ -115,6 +118,7 @@ const STUDIO_LOOKS: StudioLook[] = [
     id: "cinema",
     label: "Warm Cinema",
     desc: "Teal & Orange + ACES film",
+    accent: "#10B981",
     maskMode: "portrait",
     stages: [
       { id: "stage-gaussian", type: "gaussian", enabled: true, params: { radius: 11, sigma: 5.5 } },
@@ -131,7 +135,8 @@ const STUDIO_LOOKS: StudioLook[] = [
   {
     id: "tech",
     label: "Crisp Desk",
-    desc: "Sharp edges + Kodak print",
+    desc: "Sharp optics + Kodak 2383",
+    accent: "#F59E0B",
     maskMode: "spotlight",
     stages: [
       { id: "stage-gaussian", type: "gaussian", enabled: true, params: { radius: 6, sigma: 3.0 } },
@@ -149,6 +154,7 @@ const STUDIO_LOOKS: StudioLook[] = [
     id: "noir",
     label: "Noir Film",
     desc: "Monochrome high contrast",
+    accent: "#CBD5E1",
     maskMode: "portrait",
     stages: [
       { id: "stage-gaussian", type: "gaussian", enabled: true, params: { radius: 10, sigma: 5.0 } },
@@ -165,7 +171,8 @@ const STUDIO_LOOKS: StudioLook[] = [
   {
     id: "bypass",
     label: "Raw Off",
-    desc: "Bypass all effects",
+    desc: "Bypass all stages",
+    accent: "#64748B",
     maskMode: "portrait",
     stages: DEFAULT_STAGES.map((s) => ({ ...s, enabled: false })),
   },
@@ -193,36 +200,52 @@ const SliderRow: React.FC<SliderRowProps> = ({
   defaultVal,
   centerDetent,
   onChange,
-}) => (
-  <div className="space-y-1">
-    <div className="flex items-center justify-between text-[11px]">
-      <span className="text-slate-300">{label}</span>
-      <button
-        type="button"
-        onClick={() => onChange(defaultVal)}
-        title="Click to reset to default"
-        className="font-mono tabular-nums text-slate-300 hover:text-emerald-400 transition-colors"
-      >
-        {valueText}
-      </button>
+}) => {
+  const pct = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
+  const trackStyle: React.CSSProperties = centerDetent
+    ? (() => {
+        const lo = Math.min(50, pct);
+        const hi = Math.max(50, pct);
+        return {
+          background: `linear-gradient(to right, #262934 0%, #262934 ${lo}%, #10b981 ${lo}%, #10b981 ${hi}%, #262934 ${hi}%, #262934 100%)`,
+        };
+      })()
+    : {
+        background: `linear-gradient(to right, #10b981 0%, #10b981 ${pct}%, #262934 ${pct}%, #262934 100%)`,
+      };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-[11px]">
+        <span className="text-slate-300">{label}</span>
+        <button
+          type="button"
+          onClick={() => onChange(defaultVal)}
+          title="Click to reset to default"
+          className="font-mono tabular-nums text-slate-300 hover:text-emerald-400 transition-colors"
+        >
+          {valueText}
+        </button>
+      </div>
+      <div className="relative flex items-center">
+        {centerDetent && (
+          <span className="absolute left-1/2 -translate-x-1/2 w-0.5 h-2.5 bg-slate-500/70 pointer-events-none rounded-full" />
+        )}
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          style={trackStyle}
+          onDoubleClick={() => onChange(defaultVal)}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="w-full studio-slider relative z-10"
+        />
+      </div>
     </div>
-    <div className="relative flex items-center">
-      {centerDetent && (
-        <span className="absolute left-1/2 -translate-x-1/2 w-px h-2 bg-slate-500/70 pointer-events-none" />
-      )}
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onDoubleClick={() => onChange(defaultVal)}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full studio-slider relative z-10"
-      />
-    </div>
-  </div>
-);
+  );
+};
 
 export default function App() {
   const [capabilities, setCapabilities] = useState<BackendCapability[]>([]);
@@ -260,11 +283,11 @@ export default function App() {
   const [webcamActive, setWebcamActive] = useState(false);
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [selectedCamId, setSelectedCamId] = useState<string>("");
-  const [sourceLabel, setSourceLabel] = useState("Studio Portrait");
+  const [sourceLabel, setSourceLabel] = useState("Studio Lens");
   const [notice, setNotice] = useState<string | null>(null);
   const [dragStageId, setDragStageId] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
-  const [loupe, setLoupe] = useState<{ x: number; y: number; rgb: string; hex: string } | null>(null);
+  const [loupe, setLoupe] = useState<{ x: number; y: number; hex: string } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const exportCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -580,7 +603,7 @@ export default function App() {
     if (!ctx) return;
     const px = ctx.getImageData(x, y, 1, 1).data;
     const hex = `#${[px[0], px[1], px[2]].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
-    setLoupe({ x, y, rgb: `${px[0]},${px[1]},${px[2]}`, hex: hex.toUpperCase() });
+    setLoupe({ x, y, hex: hex.toUpperCase() });
   };
 
   const applyStudioLook = (look: StudioLook) => {
@@ -713,7 +736,7 @@ export default function App() {
     setDemoScene(scene);
     const res = await fetch(`/api/reset-pattern?scene=${scene}`, { method: "POST" });
     const data = await res.json();
-    setSourceLabel(data.source_label || "Studio Portrait");
+    setSourceLabel(data.source_label || "Studio Lens");
     setNotice(null);
   };
 
@@ -742,7 +765,7 @@ export default function App() {
       setNotice(null);
     } catch {
       setWebcamActive(false);
-      setNotice("No webcam accessible or permission denied — staying on Studio Demo.");
+      setNotice("No webcam accessible or permission denied — staying on Studio Lens.");
     }
   };
 
@@ -754,7 +777,6 @@ export default function App() {
     await startWebcamStream(selectedCamId || undefined);
   };
 
-  // Hardware-synced webcam binary WebSocket pump (uses requestVideoFrameCallback when available)
   useEffect(() => {
     if (!webcamActive) return;
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
@@ -792,7 +814,7 @@ export default function App() {
       offscreen.toBlob(
         (blob) => {
           if (blob && !stopped && wws.readyState === WebSocket.OPEN) {
-            wws.send(blob);  // Send Blob directly (no arrayBuffer copy)
+            wws.send(blob);
           }
           encoding = false;
         },
@@ -844,8 +866,11 @@ export default function App() {
   const kernPct = telemetry ? (telemetry.kernel_ms / totalMs) * 100 : 100;
   const d2hPct = telemetry ? (telemetry.d2h_ms / totalMs) * 100 : 0;
 
+  const stageShortName = (t: FilterStageConfig["type"]) =>
+    t === "gaussian" ? "Blur" : t === "bilateral" ? "Smooth" : t === "color_grade" ? "3D LUT" : "Enhance";
+
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0D0E12] text-[#E5E7EB] select-none">
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#090A0D] text-[#E5E7EB] select-none">
       <video ref={webcamVideoRef} className="hidden" muted playsInline />
       <input
         ref={mediaInputRef}
@@ -857,18 +882,18 @@ export default function App() {
       <input ref={lutInputRef} type="file" accept=".cube" className="hidden" onChange={handleCubeUpload} />
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
 
-      {/* TOP WORKSTATION HEADER (48px) */}
-      <header className="h-12 shrink-0 px-3 bg-[#14151A] border-b border-[#262832] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* TOP WORKSTATION BAR (48px) */}
+      <header className="h-12 shrink-0 px-3.5 bg-[#121318] border-b border-[#22252F] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3.5 min-w-0">
           <BrandLogo />
-          <div className="hidden xl:flex items-center gap-2 px-2.5 py-1 rounded bg-[#0D0E12] border border-[#262832] text-[11px] text-slate-400 truncate max-w-[250px]">
+          <div className="hidden xl:flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#0B0C10] border border-[#22252F] text-[11px] text-slate-400 truncate max-w-[240px]">
             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${wsConnected ? "bg-emerald-500" : "bg-amber-500"}`} />
             <span className="truncate">{activeCap?.device_name || telemetry?.device_name || "Probing..."}</span>
           </div>
         </div>
 
         {/* Engine Switcher */}
-        <div className="flex items-center p-0.5 rounded-md bg-[#0D0E12] border border-[#262832]">
+        <div className="flex items-center p-0.5 rounded-md bg-[#0B0C10] border border-[#22252F]">
           {backendButtons.map((b) => {
             const isActive = activeBackend === b.key;
             return (
@@ -879,7 +904,7 @@ export default function App() {
                 title={`${b.label} (Key ${b.keyHint})`}
                 className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
                   isActive
-                    ? "bg-[#242833] text-white"
+                    ? "bg-[#232732] text-white shadow-sm"
                     : b.available
                     ? "text-slate-400 hover:text-slate-200"
                     : "text-slate-600 cursor-not-allowed"
@@ -891,15 +916,15 @@ export default function App() {
           })}
         </div>
 
-        {/* Resolution + Actions */}
+        {/* Resolution + Export + Benchmark */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="flex items-center p-0.5 rounded-md bg-[#0D0E12] border border-[#262832]">
+          <div className="flex items-center p-0.5 rounded-md bg-[#0B0C10] border border-[#22252F]">
             {(["720p", "1080p", "4K"] as ResolutionKey[]).map((r) => (
               <button
                 key={r}
                 onClick={() => switchResolution(r)}
                 className={`px-2 py-1 rounded text-[11px] font-mono transition-colors ${
-                  resolution === r ? "bg-[#242833] text-white" : "text-slate-400 hover:text-slate-200"
+                  resolution === r ? "bg-[#232732] text-white" : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 {r}
@@ -909,7 +934,7 @@ export default function App() {
 
           <button
             onClick={saveSnapshot}
-            className="px-2 py-1 rounded-md text-[11px] font-medium bg-[#1B1D24] hover:bg-[#242833] border border-[#2E313D] text-slate-200 flex items-center gap-1"
+            className="px-2 py-1 rounded-md text-[11px] font-medium bg-[#1A1C23] hover:bg-[#232732] border border-[#2B2F3B] text-slate-200 flex items-center gap-1"
             title="Save PNG Snapshot (S)"
           >
             <Download className="w-3.5 h-3.5" />
@@ -921,7 +946,7 @@ export default function App() {
             className={`px-2 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1 ${
               recording
                 ? "bg-red-500/20 border-red-500/50 text-red-300"
-                : "bg-[#1B1D24] hover:bg-[#242833] border-[#2E313D] text-slate-200"
+                : "bg-[#1A1C23] hover:bg-[#232732] border-[#2B2F3B] text-slate-200"
             }`}
             title="Record .webm clip"
           >
@@ -940,7 +965,7 @@ export default function App() {
 
           <button
             onClick={() => setHelpOpen(true)}
-            className="p-1.5 rounded-md hover:bg-[#242833] text-slate-400 hover:text-white"
+            className="p-1.5 rounded-md hover:bg-[#232732] text-slate-400 hover:text-white"
             title="Shortcuts & Guide (?)"
           >
             <HelpCircle className="w-4 h-4" />
@@ -948,7 +973,7 @@ export default function App() {
 
           <button
             onClick={() => setInspectorOpen((v) => !v)}
-            className="p-1.5 rounded-md hover:bg-[#242833] text-slate-400 hover:text-white"
+            className="p-1.5 rounded-md hover:bg-[#232732] text-slate-400 hover:text-white"
             title="Toggle Inspector"
           >
             {inspectorOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
@@ -956,17 +981,17 @@ export default function App() {
         </div>
       </header>
 
-      {/* MAIN WORKSPACE */}
+      {/* WORKSPACE BODY */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* LEFT/CENTER VIEWPORT */}
-        <main className="flex-1 min-w-0 flex flex-col bg-[#0D0E12]">
-          {/* Compact Source + View Strip (zero horizontal overflow) */}
-          <div className="min-h-9 py-1 px-3 bg-[#111217] border-b border-[#22242D] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1">
-              <div className="flex items-center p-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px]">
+        {/* CENTER THEATER STAGE */}
+        <main className="flex-1 min-w-0 flex flex-col bg-[radial-gradient(ellipse_at_center,_#141720_0%,_#090A0D_78%)]">
+          {/* Single-Row Theater Transport & View Strip */}
+          <div className="h-10 shrink-0 px-3 bg-[#0E0F14]/90 border-b border-[#1E202A] flex items-center justify-between gap-2 overflow-x-auto">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center p-0.5 rounded bg-[#14161D] border border-[#242732] text-[11px]">
                 {(
                   [
-                    ["portrait", "Portrait"],
+                    ["portrait", "Studio Lens"],
                     ["loft", "Loft"],
                     ["calibration", "Chart"],
                   ] as const
@@ -974,9 +999,9 @@ export default function App() {
                   <button
                     key={sKey}
                     onClick={() => selectDemoScene(sKey)}
-                    className={`px-2 py-0.5 rounded flex items-center gap-1 ${
+                    className={`px-2 py-0.5 rounded flex items-center gap-1 transition-colors ${
                       !webcamActive && sourceLabel !== "Uploaded Image" && demoScene === sKey
-                        ? "bg-[#242833] text-white"
+                        ? "bg-[#242834] text-white"
                         : "text-slate-400 hover:text-slate-200"
                     }`}
                   >
@@ -988,10 +1013,10 @@ export default function App() {
 
               <button
                 onClick={toggleWebcam}
-                className={`px-2.5 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 border ${
+                className={`px-2.5 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 border transition-colors ${
                   webcamActive
                     ? "bg-emerald-600/20 border-emerald-500/40 text-emerald-300"
-                    : "bg-[#181A20] border-[#262832] text-slate-300 hover:border-[#363A47]"
+                    : "bg-[#14161D] border-[#242732] text-slate-300 hover:border-[#363A47]"
                 }`}
               >
                 <Camera className="w-3 h-3" />
@@ -1002,7 +1027,7 @@ export default function App() {
                 <select
                   value={selectedCamId}
                   onChange={(e) => startWebcamStream(e.target.value)}
-                  className="bg-[#181A20] border border-[#262832] rounded px-2 py-0.5 text-[11px] text-slate-200 max-w-[140px]"
+                  className="bg-[#14161D] border border-[#242732] rounded px-2 py-0.5 text-[11px] text-slate-200 max-w-[130px]"
                 >
                   {cameras.map((c, idx) => (
                     <option key={c.deviceId} value={c.deviceId}>
@@ -1014,15 +1039,15 @@ export default function App() {
 
               <button
                 onClick={() => mediaInputRef.current?.click()}
-                className="px-2 py-1 rounded text-[11px] font-medium bg-[#181A20] border border-[#262832] text-slate-300 hover:border-[#363A47] flex items-center gap-1"
+                className="px-2 py-1 rounded text-[11px] font-medium bg-[#14161D] border border-[#242732] text-slate-300 hover:border-[#363A47] flex items-center gap-1"
               >
                 <FileUp className="w-3 h-3" />
                 <span>Open Media</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <div className="flex items-center p-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px]">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center p-0.5 rounded bg-[#14161D] border border-[#242732] text-[11px]">
                 {(
                   [
                     ["split", "Split", SplitSquareHorizontal],
@@ -1034,8 +1059,8 @@ export default function App() {
                   <button
                     key={m}
                     onClick={() => setViewMode(m)}
-                    className={`px-2 py-0.5 rounded flex items-center gap-1 ${
-                      viewMode === m ? "bg-[#242833] text-white" : "text-slate-400 hover:text-slate-200"
+                    className={`px-2 py-0.5 rounded flex items-center gap-1 transition-colors ${
+                      viewMode === m ? "bg-[#242834] text-white" : "text-slate-400 hover:text-slate-200"
                     }`}
                   >
                     <Icon className="w-3 h-3" />
@@ -1048,15 +1073,15 @@ export default function App() {
                 onClick={() => setGuidesVisible((v) => !v)}
                 className={`p-1 rounded border text-[11px] ${
                   guidesVisible
-                    ? "bg-[#242833] border-emerald-500/40 text-emerald-300"
-                    : "bg-[#0D0E12] border-[#262832] text-slate-400 hover:text-slate-200"
+                    ? "bg-[#242834] border-emerald-500/40 text-emerald-300"
+                    : "bg-[#14161D] border-[#242732] text-slate-400 hover:text-slate-200"
                 }`}
                 title="Framing Guides (G)"
               >
                 <Grid3x3 className="w-3.5 h-3.5" />
               </button>
 
-              <div className="hidden md:flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px] font-mono">
+              <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#14161D] border border-[#242732] text-[11px] font-mono">
                 <button onClick={() => setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))} className="text-slate-400 hover:text-white">
                   <ZoomOut className="w-3 h-3" />
                 </button>
@@ -1071,7 +1096,7 @@ export default function App() {
           </div>
 
           {notice && (
-            <div className="px-3 py-1 bg-[#171920] border-b border-[#262832] text-[11px] text-slate-300 flex items-center justify-between">
+            <div className="px-3 py-1 bg-[#161922] border-b border-[#242732] text-[11px] text-slate-300 flex items-center justify-between">
               <span>{notice}</span>
               <button onClick={() => setNotice(null)} className="text-slate-500 hover:text-slate-200">
                 Close
@@ -1079,7 +1104,7 @@ export default function App() {
             </div>
           )}
 
-          {/* FULL-STAGE CINEMA CANVAS */}
+          {/* FULL-THEATER VIEWPORT CANVAS */}
           <div
             onPointerDown={(e) => {
               if (viewMode !== "split") return;
@@ -1096,7 +1121,7 @@ export default function App() {
               draggingSplitRef.current = false;
               setLoupe(null);
             }}
-            className={`flex-1 min-h-0 relative flex items-center justify-center p-2 overflow-hidden ${
+            className={`flex-1 min-h-0 relative flex items-center justify-center p-3 overflow-hidden ${
               viewMode === "split" ? "cursor-ew-resize" : "cursor-crosshair"
             }`}
           >
@@ -1104,14 +1129,13 @@ export default function App() {
               className="relative w-full h-full flex items-center justify-center transition-transform duration-150"
               style={{ transform: `scale(${zoom})`, transformOrigin: "center center" }}
             >
-              <div className="relative max-w-full max-h-full flex items-center justify-center">
+              <div className="relative flex items-center justify-center max-w-full max-h-full">
                 <canvas
                   ref={canvasRef}
                   onMouseMove={handleCanvasHover}
-                  className="max-w-full max-h-[calc(100vh-10.5rem)] w-auto h-auto object-contain rounded border border-[#262832] shadow-2xl bg-black"
+                  className="max-w-full max-h-[calc(100vh-12.5rem)] w-auto h-auto object-contain rounded-md border border-white/[0.09] shadow-[0_24px_70px_rgba(0,0,0,0.75)] bg-black"
                 />
 
-                {/* Rule-of-Thirds & Center Crosshair Overlay */}
                 {guidesVisible && (
                   <div className="absolute inset-0 pointer-events-none">
                     <div className="absolute left-1/3 top-0 bottom-0 w-px bg-white/15" />
@@ -1125,100 +1149,113 @@ export default function App() {
                 {viewMode === "split" && (
                   <>
                     <div
-                      className="absolute top-0 bottom-0 w-px bg-white/90 shadow-[0_0_6px_rgba(0,0,0,0.9)] pointer-events-none"
+                      className="absolute top-0 bottom-0 w-px bg-white/90 shadow-[0_0_8px_rgba(0,0,0,0.9)] pointer-events-none"
                       style={{ left: `${splitPos * 100}%` }}
                     >
-                      <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-[#14151A] border border-white/80 flex items-center justify-center shadow">
+                      <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-[#121318] border border-white/85 flex items-center justify-center shadow-lg">
                         <SplitSquareHorizontal className="w-3 h-3 text-white" />
                       </div>
                     </div>
-                    <span className="absolute top-2.5 left-2.5 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-mono text-slate-300 pointer-events-none">
+                    <span className="absolute top-2.5 left-2.5 px-1.5 py-0.5 rounded bg-black/70 border border-white/10 text-[10px] font-mono text-slate-300 pointer-events-none">
                       RAW
                     </span>
-                    <span className="absolute top-2.5 right-2.5 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-mono text-emerald-300 pointer-events-none">
+                    <span className="absolute top-2.5 right-2.5 px-1.5 py-0.5 rounded bg-black/70 border border-emerald-500/30 text-[10px] font-mono text-emerald-300 pointer-events-none">
                       GRADED
                     </span>
                   </>
                 )}
               </div>
             </div>
+          </div>
 
-            {/* Compact Corner Telemetry Pill */}
-            {hudVisible && telemetry && (
-              <div className="absolute bottom-3 left-3 rounded-md bg-[#14151A]/90 backdrop-blur-md border border-[#2A2D37] px-2.5 py-1.5 shadow-lg pointer-events-none flex items-center gap-3 text-[11px]">
-                <div className="flex items-baseline gap-1">
-                  <span className="font-mono font-semibold tabular-nums text-emerald-400 text-xs">
-                    {telemetry.fps.toFixed(0)}
-                  </span>
-                  <span className="text-slate-400 text-[10px]">Engine FPS</span>
-                </div>
-                <div className="w-px h-3.5 bg-[#2A2D37]" />
-                <div className="font-mono tabular-nums text-slate-200">{telemetry.total_ms.toFixed(2)} ms</div>
-                <div className="w-px h-3.5 bg-[#2A2D37] hidden sm:block" />
-                <div className="hidden sm:block font-mono tabular-nums text-slate-400">
-                  {telemetry.width}×{telemetry.height}
-                </div>
-                {telemetry.webcam_fps && telemetry.webcam_fps > 0 ? (
-                  <>
-                    <div className="w-px h-3.5 bg-[#2A2D37]" />
-                    <div className="font-mono tabular-nums text-sky-300">Cam {telemetry.webcam_fps.toFixed(0)} Hz</div>
-                  </>
-                ) : null}
-                {loupe && (
-                  <>
-                    <div className="w-px h-3.5 bg-[#2A2D37] hidden md:block" />
-                    <div className="hidden md:flex items-center gap-1.5 font-mono text-[10px] text-slate-300">
-                      <span className="w-2.5 h-2.5 rounded-sm border border-white/25" style={{ backgroundColor: loupe.hex }} />
-                      <span>
-                        ({loupe.x},{loupe.y}) {loupe.hex}
-                      </span>
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-
-            <div className="absolute bottom-3 right-3 flex items-center gap-1 bg-[#14151A]/90 backdrop-blur-md border border-[#2A2D37] rounded-md p-0.5">
+          {/* LIVE PIPELINE NODE BAR & TRANSPORT FOOTER */}
+          <div className="shrink-0 px-3 py-1.5 bg-[#0E0F14] border-t border-[#1E202A] flex flex-wrap items-center justify-between gap-2">
+            {/* Left: Telemetry Readout + Loupe */}
+            <div className="flex items-center gap-3 text-[11px]">
               <button
                 onClick={togglePaused}
-                className="p-1.5 rounded hover:bg-[#242833] text-slate-200"
+                className="p-1 rounded bg-[#161820] hover:bg-[#222632] border border-[#262934] text-slate-200"
                 title="Play / Pause (Space)"
               >
-                {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
               </button>
+
+              {hudVisible && telemetry && (
+                <div className="flex items-center gap-2.5 font-mono tabular-nums">
+                  <span className="text-emerald-400 font-semibold">{telemetry.fps.toFixed(0)} FPS</span>
+                  <span className="text-slate-600">·</span>
+                  <span className="text-slate-200">{telemetry.total_ms.toFixed(2)} ms</span>
+                  <span className="text-slate-600 hidden sm:inline">·</span>
+                  <span className="text-slate-400 hidden sm:inline">{telemetry.width}×{telemetry.height}</span>
+                  {telemetry.webcam_fps && telemetry.webcam_fps > 0 ? (
+                    <>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-sky-300">Cam {telemetry.webcam_fps.toFixed(0)} Hz</span>
+                    </>
+                  ) : null}
+                  {loupe && (
+                    <span className="hidden md:inline-flex items-center gap-1.5 pl-2 border-l border-[#262934] text-[10px] text-slate-300">
+                      <span className="w-2.5 h-2.5 rounded-sm border border-white/25" style={{ backgroundColor: loupe.hex }} />
+                      <span>{loupe.hex}</span>
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Right: Interactive Pipeline Node Flow */}
+            <div className="hidden md:flex items-center gap-1 text-[10px]">
+              {stages.map((st, i) => (
+                <React.Fragment key={st.id}>
+                  <button
+                    onClick={() => updateStage(st.id, { enabled: !st.enabled })}
+                    title="Click to toggle stage"
+                    className={`px-2 py-0.5 rounded border font-medium transition-colors ${
+                      st.enabled
+                        ? "bg-[#191C24] border-emerald-500/35 text-slate-100 hover:border-emerald-400/60"
+                        : "bg-[#111217] border-[#22242D] text-slate-500 line-through"
+                    }`}
+                  >
+                    {i + 1}. {stageShortName(st.type)}
+                  </button>
+                  {i < stages.length - 1 && <ArrowRight className="w-2.5 h-2.5 text-slate-600" />}
+                </React.Fragment>
+              ))}
               <button
                 onClick={() => setHudVisible((v) => !v)}
-                className={`p-1.5 rounded hover:bg-[#242833] ${hudVisible ? "text-emerald-400" : "text-slate-400"}`}
-                title="Toggle Overlay (H)"
+                className={`ml-1.5 p-1 rounded border ${
+                  hudVisible ? "border-[#2A2E3B] text-emerald-400" : "border-[#22242D] text-slate-500"
+                }`}
+                title="Toggle Telemetry (H)"
               >
-                <Activity className="w-3.5 h-3.5" />
+                <Activity className="w-3 h-3" />
               </button>
             </div>
           </div>
 
           {/* BOTTOM PROFILER & BENCHMARK DRAWER */}
-          <div className="shrink-0 bg-[#14151A] border-t border-[#262832]">
+          <div className="shrink-0 bg-[#121318] border-t border-[#22252F]">
             <div className="h-8 px-3 flex items-center justify-between">
               <button
                 onClick={() => setDrawerOpen((v) => !v)}
                 className="flex items-center gap-2 text-[11px] font-medium text-slate-300 hover:text-white"
               >
-                <Activity className="w-3.5 h-3.5 text-emerald-400" />
+                <BarChart3 className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Scopes, Hardware Telemetry &amp; Benchmarks</span>
                 {drawerOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
               </button>
 
               {drawerOpen && (
-                <div className="flex items-center gap-0.5 p-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px]">
+                <div className="flex items-center gap-0.5 p-0.5 rounded bg-[#0B0C10] border border-[#22252F] text-[11px]">
                   <button
                     onClick={() => setDrawerTab("scopes")}
-                    className={`px-2 py-0.5 rounded ${drawerTab === "scopes" ? "bg-[#242833] text-white" : "text-slate-400"}`}
+                    className={`px-2 py-0.5 rounded ${drawerTab === "scopes" ? "bg-[#232732] text-white" : "text-slate-400"}`}
                   >
                     Scopes &amp; Timing
                   </button>
                   <button
                     onClick={() => setDrawerTab("benchmark")}
-                    className={`px-2 py-0.5 rounded ${drawerTab === "benchmark" ? "bg-[#242833] text-white" : "text-slate-400"}`}
+                    className={`px-2 py-0.5 rounded ${drawerTab === "benchmark" ? "bg-[#232732] text-white" : "text-slate-400"}`}
                   >
                     Benchmark Table
                   </button>
@@ -1227,10 +1264,10 @@ export default function App() {
             </div>
 
             {drawerOpen && drawerTab === "scopes" && (
-              <div className="p-3 border-t border-[#262832] grid grid-cols-1 lg:grid-cols-3 gap-3 max-h-56 overflow-y-auto">
+              <div className="p-3 border-t border-[#22252F] grid grid-cols-1 lg:grid-cols-3 gap-3 max-h-56 overflow-y-auto">
                 <Histogram data={telemetry?.histogram} />
 
-                <div className="rounded-md bg-[#0D0E12] border border-[#262832] p-2.5 flex flex-col justify-between">
+                <div className="rounded-md bg-[#0B0C10] border border-[#242732] p-2.5 flex flex-col justify-between">
                   <div className="flex items-center justify-between text-[11px] mb-1.5">
                     <span className="font-medium text-slate-300">Pipeline Timing</span>
                     <span className="font-mono text-sky-400">
@@ -1275,7 +1312,7 @@ export default function App() {
             )}
 
             {drawerOpen && drawerTab === "benchmark" && (
-              <div className="p-3 border-t border-[#262832] space-y-2 max-h-56 overflow-y-auto">
+              <div className="p-3 border-t border-[#22252F] space-y-2 max-h-56 overflow-y-auto">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-400">
                     {benchResult
@@ -1285,7 +1322,7 @@ export default function App() {
                   {benchResult && (
                     <button
                       onClick={exportMarkdownReport}
-                      className="px-2.5 py-1 rounded bg-[#1B1D24] hover:bg-[#242833] border border-[#2E313D] text-[11px] flex items-center gap-1.5 text-emerald-300"
+                      className="px-2.5 py-1 rounded bg-[#1A1C23] hover:bg-[#232732] border border-[#2B2F3B] text-[11px] flex items-center gap-1.5 text-emerald-300"
                     >
                       {copiedReport ? <Copy className="w-3 h-3" /> : <Download className="w-3 h-3" />}
                       <span>{copiedReport ? "Copied & Saved" : "Export Markdown"}</span>
@@ -1294,9 +1331,9 @@ export default function App() {
                 </div>
 
                 {benchResult && (
-                  <div className="overflow-x-auto rounded border border-[#262832]">
+                  <div className="overflow-x-auto rounded border border-[#242732]">
                     <table className="w-full text-left text-[11px] font-mono tabular-nums">
-                      <thead className="bg-[#0D0E12] text-slate-400">
+                      <thead className="bg-[#0B0C10] text-slate-400">
                         <tr>
                           <th className="px-2.5 py-1.5">Res</th>
                           <th className="px-2.5 py-1.5">Filter</th>
@@ -1332,8 +1369,8 @@ export default function App() {
 
         {/* RIGHT INSPECTOR PANEL (352px) */}
         {inspectorOpen && (
-          <aside className="w-[352px] shrink-0 bg-[#14151A] border-l border-[#262832] flex flex-col overflow-hidden">
-            <div className="h-9 px-2 border-b border-[#262832] grid grid-cols-3 gap-1 items-center">
+          <aside className="w-[352px] shrink-0 bg-[#121318] border-l border-[#22252F] flex flex-col overflow-hidden">
+            <div className="h-10 px-2 border-b border-[#22252F] grid grid-cols-3 gap-1 items-center">
               {(
                 [
                   ["color", "Color & LUTs", Sparkles],
@@ -1344,8 +1381,8 @@ export default function App() {
                 <button
                   key={tab}
                   onClick={() => setInspectorTab(tab)}
-                  className={`py-1 rounded text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors ${
-                    inspectorTab === tab ? "bg-[#242833] text-white" : "text-slate-400 hover:text-slate-200"
+                  className={`py-1.5 rounded text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors ${
+                    inspectorTab === tab ? "bg-[#232732] text-white" : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   <Icon className="w-3 h-3" />
@@ -1354,12 +1391,11 @@ export default function App() {
               ))}
             </div>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-[#22242E]">
+            <div className="flex-1 overflow-y-auto divide-y divide-[#1E202A]">
               {/* TAB 1: COLOR & LUTS */}
               {inspectorTab === "color" && (
                 <>
-                  {/* Embedded Live Scope */}
-                  <div className="p-3 bg-[#101116]">
+                  <div className="p-3 bg-[#0E0F14]">
                     <Histogram data={telemetry?.histogram} />
                   </div>
 
@@ -1375,14 +1411,18 @@ export default function App() {
                         <button
                           key={look.id}
                           onClick={() => applyStudioLook(look)}
-                          className={`px-2.5 py-1.5 rounded-md border text-left transition-colors ${
+                          className={`px-2.5 py-1.5 rounded-md border text-left transition-colors relative overflow-hidden ${
                             activeLook === look.id
-                              ? "bg-[#1F252F] border-emerald-500/60 text-white"
-                              : "bg-[#181A20] border-[#262832] text-slate-300 hover:border-[#363A47]"
+                              ? "bg-[#1C212B] border-emerald-500/60 text-white"
+                              : "bg-[#16181F] border-[#242732] text-slate-300 hover:border-[#363A47]"
                           }`}
                         >
-                          <div className="text-[11px] font-semibold">{look.label}</div>
-                          <div className="text-[10px] text-slate-500 truncate">{look.desc}</div>
+                          <span
+                            className="absolute left-0 top-0 bottom-0 w-0.5"
+                            style={{ backgroundColor: look.accent, opacity: activeLook === look.id ? 1 : 0.45 }}
+                          />
+                          <div className="text-[11px] font-semibold pl-1">{look.label}</div>
+                          <div className="text-[10px] text-slate-500 truncate pl-1">{look.desc}</div>
                         </button>
                       ))}
                     </div>
@@ -1398,7 +1438,7 @@ export default function App() {
                           <div className="flex items-center gap-1.5">
                             <button
                               onClick={() => lutInputRef.current?.click()}
-                              className="px-2 py-0.5 rounded bg-[#1B1D24] hover:bg-[#242833] border border-[#2E313D] text-[10px] text-slate-200 flex items-center gap-1"
+                              className="px-2 py-0.5 rounded bg-[#1A1C23] hover:bg-[#232732] border border-[#2B2F3B] text-[10px] text-slate-200 flex items-center gap-1"
                             >
                               <Film className="w-3 h-3" />
                               <span>Load .cube</span>
@@ -1426,8 +1466,8 @@ export default function App() {
                                 onClick={() => updateStageParam(colorStage.id, "preset", p)}
                                 className={`flex items-center gap-2 px-2 py-1.5 rounded-md border text-left ${
                                   selected
-                                    ? "bg-[#1F252F] border-emerald-500/60 text-white"
-                                    : "bg-[#181A20] border-[#262832] text-slate-300 hover:border-[#363A47]"
+                                    ? "bg-[#1C212B] border-emerald-500/60 text-white"
+                                    : "bg-[#16181F] border-[#242732] text-slate-300 hover:border-[#363A47]"
                                 }`}
                               >
                                 <span className="w-3.5 h-3.5 rounded-sm shrink-0 border border-white/20" style={{ background: meta.swatch }} />
@@ -1552,7 +1592,7 @@ export default function App() {
                             className={`text-[10px] px-1.5 py-0.5 rounded border ${
                               showMaskOverlay
                                 ? "bg-rose-500/20 border-rose-500/40 text-rose-300"
-                                : "bg-[#181A20] border-[#262832] text-slate-400"
+                                : "bg-[#16181F] border-[#242732] text-slate-400"
                             }`}
                           >
                             {showMaskOverlay ? "Hide Overlay" : "Show Overlay"}
@@ -1575,8 +1615,8 @@ export default function App() {
                               }}
                               className={`py-1 rounded text-[10px] font-medium border ${
                                 maskMode === mode
-                                  ? "bg-[#242833] border-emerald-500/50 text-white"
-                                  : "bg-[#181A20] border-[#262832] text-slate-400 hover:text-slate-200"
+                                  ? "bg-[#232732] border-emerald-500/50 text-white"
+                                  : "bg-[#16181F] border-[#242732] text-slate-400 hover:text-slate-200"
                               }`}
                             >
                               {label}
@@ -1730,8 +1770,8 @@ export default function App() {
                           onDrop={() => handleStageDrop(st.id)}
                           className={`px-2.5 py-2 rounded-md border flex items-center justify-between gap-2 ${
                             st.enabled
-                              ? "bg-[#181A20] border-[#262832] text-slate-100"
-                              : "bg-[#121318] border-[#1E2028] text-slate-500"
+                              ? "bg-[#16181F] border-[#242732] text-slate-100"
+                              : "bg-[#111217] border-[#1E2028] text-slate-500"
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -1782,7 +1822,7 @@ export default function App() {
                       {capabilities.map((cap) => (
                         <div
                           key={cap.type}
-                          className="px-2.5 py-2 rounded-md bg-[#181A20] border border-[#262832] flex items-center justify-between gap-2 text-[11px]"
+                          className="px-2.5 py-2 rounded-md bg-[#16181F] border border-[#242732] flex items-center justify-between gap-2 text-[11px]"
                         >
                           <div className="min-w-0">
                             <div className="font-medium text-slate-200">{cap.name}</div>
@@ -1793,7 +1833,7 @@ export default function App() {
                               {cap.available ? "READY" : "N/A"}
                             </span>
                             {cap.vram_bytes > 0 && (
-                              <div className="text-slate-500">{(cap.vram_bytes / (1024 ** 3)).toFixed(1)} GB</div>
+                              <div className="text-slate-500">{(cap.vram_bytes / 1024 ** 3).toFixed(1)} GB</div>
                             )}
                           </div>
                         </div>
@@ -1804,7 +1844,7 @@ export default function App() {
               )}
             </div>
 
-            <div className="px-3 py-2 border-t border-[#262832] text-[10px] font-mono text-slate-500 flex items-center justify-between">
+            <div className="px-3 py-2 border-t border-[#22252F] text-[10px] font-mono text-slate-500 flex items-center justify-between">
               <span>Click value to reset slider</span>
               <span>1-5 · B · G · S · ?</span>
             </div>
