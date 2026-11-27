@@ -14,6 +14,7 @@ import {
   EyeOff,
   FileUp,
   Film,
+  Grid3x3,
   GripVertical,
   HelpCircle,
   Image as ImageIcon,
@@ -30,6 +31,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { BrandLogo } from "./components/BrandLogo";
 import { HelpModal } from "./components/HelpModal";
 import { Histogram } from "./components/Histogram";
 import { Sparkline } from "./components/Sparkline";
@@ -38,6 +40,7 @@ import type {
   BackendKey,
   BenchmarkSuiteResult,
   CustomLutInfo,
+  DemoSceneKey,
   FilterStageConfig,
   MaskMode,
   ResolutionKey,
@@ -230,6 +233,7 @@ export default function App() {
   const [presets, setPresets] = useState<string[]>(Object.keys(LUT_PRESET_META));
   const [customLuts, setCustomLuts] = useState<CustomLutInfo[]>([]);
 
+  const [demoScene, setDemoScene] = useState<DemoSceneKey>("portrait");
   const [maskMode, setMaskMode] = useState<MaskMode>("portrait");
   const [maskScale, setMaskScale] = useState(1.0);
   const [showMaskOverlay, setShowMaskOverlay] = useState(false);
@@ -237,6 +241,7 @@ export default function App() {
   const [viewMode, setViewMode] = useState<ViewMode>("split");
   const [splitPos, setSplitPos] = useState(0.5);
   const [zoom, setZoom] = useState(1);
+  const [guidesVisible, setGuidesVisible] = useState(false);
   const [hudVisible, setHudVisible] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [inspectorTab, setInspectorTab] = useState<"color" | "focus" | "pipeline">("color");
@@ -253,11 +258,13 @@ export default function App() {
 
   const [wsConnected, setWsConnected] = useState(false);
   const [webcamActive, setWebcamActive] = useState(false);
-  const [sourceLabel, setSourceLabel] = useState("Studio Portrait Scene");
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
+  const [selectedCamId, setSelectedCamId] = useState<string>("");
+  const [sourceLabel, setSourceLabel] = useState("Studio Portrait");
   const [notice, setNotice] = useState<string | null>(null);
   const [dragStageId, setDragStageId] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
-  const [loupe, setLoupe] = useState<{ x: number; y: number; hex: string } | null>(null);
+  const [loupe, setLoupe] = useState<{ x: number; y: number; rgb: string; hex: string } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const exportCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -295,9 +302,10 @@ export default function App() {
         if (data.stages) setStages(data.stages);
         if (data.mask_mode) setMaskMode(data.mask_mode);
         if (data.mask_scale) setMaskScale(data.mask_scale);
+        if (data.demo_scene) setDemoScene(data.demo_scene);
         if (data.source_label) setSourceLabel(data.source_label);
       })
-      .catch(() => setNotice("Connecting to local processing engine..."));
+      .catch(() => setNotice("Connecting to local engine..."));
   }, []);
 
   const pushConfig = useCallback(
@@ -308,7 +316,8 @@ export default function App() {
       nextStages: FilterStageConfig[],
       nextMaskMode: MaskMode = maskMode,
       nextMaskScale: number = maskScale,
-      nextOverlay: boolean = showMaskOverlay
+      nextOverlay: boolean = showMaskOverlay,
+      nextScene: DemoSceneKey = demoScene
     ) => {
       const payload = {
         backend: nextBackend,
@@ -318,6 +327,7 @@ export default function App() {
         mask_scale: nextMaskScale,
         show_mask_overlay: nextOverlay,
         include_histogram: true,
+        demo_scene: nextScene,
         stages: nextStages,
       };
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -330,7 +340,7 @@ export default function App() {
         }).catch(() => {});
       }
     },
-    [maskMode, maskScale, showMaskOverlay]
+    [demoScene, maskMode, maskScale, showMaskOverlay]
   );
 
   // Zero-backpressure WebSocket frame decoder & renderer
@@ -444,7 +454,7 @@ export default function App() {
       ws.onmessage = (ev) => {
         if (!(ev.data instanceof ArrayBuffer)) return;
         if (decodingFrameRef.current) {
-          latestBufferRef.current = ev.data;  // Drop older stale frame; render only freshest
+          latestBufferRef.current = ev.data;
           return;
         }
         void processBuffer(ev.data);
@@ -491,7 +501,7 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `deskcam-snapshot-${Date.now()}.png`;
+      a.download = `vecframe-snapshot-${Date.now()}.png`;
       a.click();
       URL.revokeObjectURL(url);
       setNotice("Saved PNG snapshot.");
@@ -520,7 +530,7 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `deskcam-clip-${Date.now()}.webm`;
+      a.download = `vecframe-clip-${Date.now()}.webm`;
       a.click();
       URL.revokeObjectURL(url);
       setNotice("Exported WebM video clip.");
@@ -541,10 +551,10 @@ export default function App() {
       } else if (e.key === "1") switchBackend("cpu_naive");
       else if (e.key === "2" && hasOpenCV) switchBackend("opencv");
       else if (e.key === "3") switchBackend("cpu_simd");
-      else if (e.key === "4") {
-        if (hasCuda) switchBackend("gpu_cuda");
-        else if (hasVulkan) switchBackend("gpu_vulkan");
-      } else if (e.key.toLowerCase() === "b") setViewMode((v) => (v === "split" ? "after" : "split"));
+      else if (e.key === "4" && hasCuda) switchBackend("gpu_cuda");
+      else if (e.key === "5" && hasVulkan) switchBackend("gpu_vulkan");
+      else if (e.key.toLowerCase() === "b") setViewMode((v) => (v === "split" ? "after" : "split"));
+      else if (e.key.toLowerCase() === "g") setGuidesVisible((v) => !v);
       else if (e.key.toLowerCase() === "h") setHudVisible((v) => !v);
       else if (e.key.toLowerCase() === "s") saveSnapshot();
       else if (e.key === "?") setHelpOpen((v) => !v);
@@ -570,7 +580,7 @@ export default function App() {
     if (!ctx) return;
     const px = ctx.getImageData(x, y, 1, 1).data;
     const hex = `#${[px[0], px[1], px[2]].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
-    setLoupe({ x, y, hex: hex.toUpperCase() });
+    setLoupe({ x, y, rgb: `${px[0]},${px[1]},${px[2]}`, hex: hex.toUpperCase() });
   };
 
   const applyStudioLook = (look: StudioLook) => {
@@ -578,7 +588,7 @@ export default function App() {
     setMaskMode(look.maskMode);
     const cloned = look.stages.map((s) => ({ ...s, params: { ...s.params } }));
     setStages(cloned);
-    pushConfig(activeBackend, resolution, paused, cloned, look.maskMode, maskScale, showMaskOverlay);
+    pushConfig(activeBackend, resolution, paused, cloned, look.maskMode, maskScale, showMaskOverlay, demoScene);
   };
 
   const updateStage = (id: string, patch: Partial<FilterStageConfig>) => {
@@ -593,9 +603,7 @@ export default function App() {
   const updateStageParam = (id: string, key: string, value: number | string | boolean) => {
     setActiveLook("");
     setStages((prev) => {
-      const next = prev.map((s) =>
-        s.id === id ? { ...s, params: { ...s.params, [key]: value } } : s
-      );
+      const next = prev.map((s) => (s.id === id ? { ...s, params: { ...s.params, [key]: value } } : s));
       pushConfig(activeBackend, resolution, paused, next);
       return next;
     });
@@ -674,7 +682,7 @@ export default function App() {
     if (data.ok) {
       setWebcamActive(false);
       setSourceLabel(file.name);
-      setNotice(`Loaded ${data.mode === "video" ? "video" : "image"}: ${file.name}`);
+      setNotice(`Loaded ${data.mode === "video" ? "video loop" : "image"}: ${file.name}`);
     }
   };
 
@@ -695,40 +703,58 @@ export default function App() {
     }
   };
 
-  const resetToDemo = async () => {
+  const selectDemoScene = async (scene: DemoSceneKey) => {
     if (webcamActive) {
       const stream = webcamVideoRef.current?.srcObject as MediaStream | null;
       stream?.getTracks().forEach((t) => t.stop());
       webcamWsRef.current?.close();
       setWebcamActive(false);
     }
-    await fetch("/api/reset-pattern", { method: "POST" });
-    setSourceLabel("Studio Portrait Scene");
+    setDemoScene(scene);
+    const res = await fetch(`/api/reset-pattern?scene=${scene}`, { method: "POST" });
+    const data = await res.json();
+    setSourceLabel(data.source_label || "Studio Portrait");
     setNotice(null);
   };
 
-  const toggleWebcam = async () => {
-    if (webcamActive) {
-      await resetToDemo();
-      return;
-    }
+  const startWebcamStream = async (deviceId?: string) => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
-      });
+      const existing = webcamVideoRef.current?.srcObject as MediaStream | null;
+      existing?.getTracks().forEach((t) => t.stop());
+
+      const constraints: MediaStreamConstraints = {
+        video: deviceId
+          ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
+      };
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
       if (webcamVideoRef.current) {
         webcamVideoRef.current.srcObject = stream;
         await webcamVideoRef.current.play();
       }
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const vids = devs.filter((d) => d.kind === "videoinput");
+      setCameras(vids);
+      const trackId = stream.getVideoTracks()[0]?.getSettings().deviceId || deviceId || "";
+      setSelectedCamId(trackId);
       setWebcamActive(true);
       setSourceLabel("Live Webcam");
-      setNotice("Live webcam streaming over binary WebSocket.");
+      setNotice(null);
     } catch {
-      setNotice("No webcam available or permission denied — staying on Studio Portrait Scene.");
+      setWebcamActive(false);
+      setNotice("No webcam accessible or permission denied — staying on Studio Demo.");
     }
   };
 
-  // High-speed binary WebSocket webcam capture loop (no HTTP overhead!)
+  const toggleWebcam = async () => {
+    if (webcamActive) {
+      await selectDemoScene(demoScene);
+      return;
+    }
+    await startWebcamStream(selectedCamId || undefined);
+  };
+
+  // Hardware-synced webcam binary WebSocket pump (uses requestVideoFrameCallback when available)
   useEffect(() => {
     if (!webcamActive) return;
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
@@ -740,56 +766,71 @@ export default function App() {
     let stopped = false;
     let encoding = false;
 
-    const pump = () => {
-      if (stopped) return;
+    const captureAndSend = () => {
       const vid = webcamVideoRef.current;
       if (
-        vid &&
-        vid.videoWidth > 0 &&
-        !encoding &&
-        wws.readyState === WebSocket.OPEN &&
-        wws.bufferedAmount < 65536
+        stopped ||
+        !vid ||
+        vid.readyState < 2 ||
+        vid.videoWidth === 0 ||
+        encoding ||
+        wws.readyState !== WebSocket.OPEN ||
+        wws.bufferedAmount > 65536
       ) {
-        const capW = Math.min(1280, vid.videoWidth);
-        const capH = Math.round((capW / vid.videoWidth) * vid.videoHeight);
-        if (offscreen.width !== capW || offscreen.height !== capH) {
-          offscreen.width = capW;
-          offscreen.height = capH;
-        }
-        const ctx = offscreen.getContext("2d");
-        if (ctx) {
-          encoding = true;
-          ctx.drawImage(vid, 0, 0, capW, capH);
-          offscreen.toBlob(
-            async (blob) => {
-              if (blob && !stopped && wws.readyState === WebSocket.OPEN) {
-                wws.send(await blob.arrayBuffer());
-              }
-              encoding = false;
-            },
-            "image/jpeg",
-            0.78
-          );
-        }
+        return;
       }
-      requestAnimationFrame(pump);
+      const capW = Math.min(960, vid.videoWidth);
+      const capH = Math.round((capW / vid.videoWidth) * vid.videoHeight);
+      if (offscreen.width !== capW || offscreen.height !== capH) {
+        offscreen.width = capW;
+        offscreen.height = capH;
+      }
+      const ctx = offscreen.getContext("2d");
+      if (!ctx) return;
+      encoding = true;
+      ctx.drawImage(vid, 0, 0, capW, capH);
+      offscreen.toBlob(
+        (blob) => {
+          if (blob && !stopped && wws.readyState === WebSocket.OPEN) {
+            wws.send(blob);  // Send Blob directly (no arrayBuffer copy)
+          }
+          encoding = false;
+        },
+        "image/jpeg",
+        0.74
+      );
     };
 
-    const rafId = requestAnimationFrame(pump);
+    const vid = webcamVideoRef.current as (HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: () => void) => number;
+    }) | null;
+
+    let rafId = 0;
+    const loop = () => {
+      if (stopped) return;
+      captureAndSend();
+      if (vid && typeof vid.requestVideoFrameCallback === "function") {
+        vid.requestVideoFrameCallback(loop);
+      } else {
+        rafId = requestAnimationFrame(loop);
+      }
+    };
+    loop();
+
     return () => {
       stopped = true;
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
       wws.close();
       webcamWsRef.current = null;
     };
   }, [webcamActive]);
 
-  const backendButtons: Array<{ key: BackendKey; label: string; available: boolean }> = [
-    { key: "cpu_naive", label: "Naive", available: true },
-    { key: "opencv", label: "OpenCV", available: hasOpenCV },
-    { key: "cpu_simd", label: "AVX2", available: true },
-    { key: "gpu_cuda", label: "CUDA", available: hasCuda },
-    { key: "gpu_vulkan", label: "Vulkan", available: hasVulkan },
+  const backendButtons: Array<{ key: BackendKey; label: string; keyHint: string; available: boolean }> = [
+    { key: "cpu_naive", label: "Naive", keyHint: "1", available: true },
+    { key: "opencv", label: "OpenCV", keyHint: "2", available: hasOpenCV },
+    { key: "cpu_simd", label: "AVX2", keyHint: "3", available: true },
+    { key: "gpu_cuda", label: "CUDA", keyHint: "4", available: hasCuda },
+    { key: "gpu_vulkan", label: "Vulkan", keyHint: "5", available: hasVulkan },
   ];
 
   const activeCap = capabilities.find((c) => c.type === activeBackend);
@@ -816,18 +857,13 @@ export default function App() {
       <input ref={lutInputRef} type="file" accept=".cube" className="hidden" onChange={handleCubeUpload} />
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
 
-      {/* TOP WORKSTATION BAR (44px) */}
-      <header className="h-11 shrink-0 px-3 bg-[#14151A] border-b border-[#262832] flex items-center justify-between gap-2">
+      {/* TOP WORKSTATION HEADER (48px) */}
+      <header className="h-12 shrink-0 px-3 bg-[#14151A] border-b border-[#262832] flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2 text-[13px] font-semibold tracking-tight text-white">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            <span>deskcam</span>
-            <span className="text-slate-500 font-normal">Studio</span>
-          </div>
-
-          <div className="hidden lg:flex items-center gap-2 px-2 py-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px] text-slate-400 truncate max-w-[260px]">
+          <BrandLogo />
+          <div className="hidden xl:flex items-center gap-2 px-2.5 py-1 rounded bg-[#0D0E12] border border-[#262832] text-[11px] text-slate-400 truncate max-w-[250px]">
             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${wsConnected ? "bg-emerald-500" : "bg-amber-500"}`} />
-            <span className="truncate">{activeCap?.device_name || telemetry?.device_name || "Detecting..."}</span>
+            <span className="truncate">{activeCap?.device_name || telemetry?.device_name || "Probing..."}</span>
           </div>
         </div>
 
@@ -840,9 +876,10 @@ export default function App() {
                 key={b.key}
                 disabled={!b.available}
                 onClick={() => switchBackend(b.key)}
+                title={`${b.label} (Key ${b.keyHint})`}
                 className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
                   isActive
-                    ? "bg-[#23262F] text-white"
+                    ? "bg-[#242833] text-white"
                     : b.available
                     ? "text-slate-400 hover:text-slate-200"
                     : "text-slate-600 cursor-not-allowed"
@@ -854,15 +891,15 @@ export default function App() {
           })}
         </div>
 
-        {/* Resolution + Benchmark + Guide */}
-        <div className="flex items-center gap-1.5">
-          <div className="hidden sm:flex items-center p-0.5 rounded-md bg-[#0D0E12] border border-[#262832]">
+        {/* Resolution + Actions */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center p-0.5 rounded-md bg-[#0D0E12] border border-[#262832]">
             {(["720p", "1080p", "4K"] as ResolutionKey[]).map((r) => (
               <button
                 key={r}
                 onClick={() => switchResolution(r)}
                 className={`px-2 py-1 rounded text-[11px] font-mono transition-colors ${
-                  resolution === r ? "bg-[#23262F] text-white" : "text-slate-400 hover:text-slate-200"
+                  resolution === r ? "bg-[#242833] text-white" : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 {r}
@@ -871,17 +908,39 @@ export default function App() {
           </div>
 
           <button
+            onClick={saveSnapshot}
+            className="px-2 py-1 rounded-md text-[11px] font-medium bg-[#1B1D24] hover:bg-[#242833] border border-[#2E313D] text-slate-200 flex items-center gap-1"
+            title="Save PNG Snapshot (S)"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Snapshot</span>
+          </button>
+
+          <button
+            onClick={toggleRecording}
+            className={`px-2 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1 ${
+              recording
+                ? "bg-red-500/20 border-red-500/50 text-red-300"
+                : "bg-[#1B1D24] hover:bg-[#242833] border-[#2E313D] text-slate-200"
+            }`}
+            title="Record .webm clip"
+          >
+            <Video className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">{recording ? "Stop" : "Record"}</span>
+          </button>
+
+          <button
             onClick={runFullBenchmark}
             disabled={benchRunning}
-            className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#22252E] hover:bg-[#2C303C] border border-[#343846] text-slate-100 flex items-center gap-1.5 disabled:opacity-50"
+            className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 disabled:opacity-50"
           >
-            <BarChart3 className="w-3.5 h-3.5 text-emerald-400" />
+            <BarChart3 className="w-3.5 h-3.5" />
             <span className="hidden md:inline">{benchRunning ? "Running..." : "Benchmark"}</span>
           </button>
 
           <button
             onClick={() => setHelpOpen(true)}
-            className="p-1.5 rounded-md hover:bg-[#23262F] text-slate-400 hover:text-white"
+            className="p-1.5 rounded-md hover:bg-[#242833] text-slate-400 hover:text-white"
             title="Shortcuts & Guide (?)"
           >
             <HelpCircle className="w-4 h-4" />
@@ -889,7 +948,7 @@ export default function App() {
 
           <button
             onClick={() => setInspectorOpen((v) => !v)}
-            className="p-1.5 rounded-md hover:bg-[#23262F] text-slate-400 hover:text-white"
+            className="p-1.5 rounded-md hover:bg-[#242833] text-slate-400 hover:text-white"
             title="Toggle Inspector"
           >
             {inspectorOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
@@ -901,46 +960,73 @@ export default function App() {
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* LEFT/CENTER VIEWPORT */}
         <main className="flex-1 min-w-0 flex flex-col bg-[#0D0E12]">
-          {/* Viewport Transport Strip */}
-          <div className="h-9 shrink-0 px-3 bg-[#111217] border-b border-[#22242D] flex items-center justify-between gap-2 overflow-x-auto">
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                onClick={resetToDemo}
-                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 ${
-                  !webcamActive && sourceLabel === "Studio Portrait Scene"
-                    ? "bg-[#23262F] text-white"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <ImageIcon className="w-3 h-3" />
-                <span>Studio Demo</span>
-              </button>
+          {/* Compact Source + View Strip (zero horizontal overflow) */}
+          <div className="min-h-9 py-1 px-3 bg-[#111217] border-b border-[#22242D] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              <div className="flex items-center p-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px]">
+                {(
+                  [
+                    ["portrait", "Portrait"],
+                    ["loft", "Loft"],
+                    ["calibration", "Chart"],
+                  ] as const
+                ).map(([sKey, sLabel]) => (
+                  <button
+                    key={sKey}
+                    onClick={() => selectDemoScene(sKey)}
+                    className={`px-2 py-0.5 rounded flex items-center gap-1 ${
+                      !webcamActive && sourceLabel !== "Uploaded Image" && demoScene === sKey
+                        ? "bg-[#242833] text-white"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    <ImageIcon className="w-3 h-3" />
+                    <span>{sLabel}</span>
+                  </button>
+                ))}
+              </div>
+
               <button
                 onClick={toggleWebcam}
-                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 border ${
                   webcamActive
-                    ? "bg-emerald-600/20 text-emerald-300 border border-emerald-500/40"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-emerald-600/20 border-emerald-500/40 text-emerald-300"
+                    : "bg-[#181A20] border-[#262832] text-slate-300 hover:border-[#363A47]"
                 }`}
               >
                 <Camera className="w-3 h-3" />
-                <span>Webcam</span>
+                <span>{webcamActive ? "Stop Cam" : "Webcam"}</span>
               </button>
+
+              {webcamActive && cameras.length > 1 && (
+                <select
+                  value={selectedCamId}
+                  onChange={(e) => startWebcamStream(e.target.value)}
+                  className="bg-[#181A20] border border-[#262832] rounded px-2 py-0.5 text-[11px] text-slate-200 max-w-[140px]"
+                >
+                  {cameras.map((c, idx) => (
+                    <option key={c.deviceId} value={c.deviceId}>
+                      {c.label || `Camera ${idx + 1}`}
+                    </option>
+                  ))}
+                </select>
+              )}
+
               <button
                 onClick={() => mediaInputRef.current?.click()}
-                className="px-2 py-1 rounded text-[11px] font-medium text-slate-400 hover:text-slate-100 flex items-center gap-1.5"
+                className="px-2 py-1 rounded text-[11px] font-medium bg-[#181A20] border border-[#262832] text-slate-300 hover:border-[#363A47] flex items-center gap-1"
               >
                 <FileUp className="w-3 h-3" />
-                <span>Open Photo / Video</span>
+                <span>Open Media</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5">
               <div className="flex items-center p-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px]">
                 {(
                   [
                     ["split", "Split", SplitSquareHorizontal],
-                    ["side_by_side", "Side-by-Side", Columns2],
+                    ["side_by_side", "Compare", Columns2],
                     ["after", "Graded", Eye],
                     ["before", "Raw", EyeOff],
                   ] as const
@@ -949,16 +1035,28 @@ export default function App() {
                     key={m}
                     onClick={() => setViewMode(m)}
                     className={`px-2 py-0.5 rounded flex items-center gap-1 ${
-                      viewMode === m ? "bg-[#23262F] text-white" : "text-slate-400 hover:text-slate-200"
+                      viewMode === m ? "bg-[#242833] text-white" : "text-slate-400 hover:text-slate-200"
                     }`}
                   >
                     <Icon className="w-3 h-3" />
-                    <span className="hidden md:inline">{label}</span>
+                    <span className="hidden sm:inline">{label}</span>
                   </button>
                 ))}
               </div>
 
-              <div className="hidden xl:flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px] font-mono">
+              <button
+                onClick={() => setGuidesVisible((v) => !v)}
+                className={`p-1 rounded border text-[11px] ${
+                  guidesVisible
+                    ? "bg-[#242833] border-emerald-500/40 text-emerald-300"
+                    : "bg-[#0D0E12] border-[#262832] text-slate-400 hover:text-slate-200"
+                }`}
+                title="Framing Guides (G)"
+              >
+                <Grid3x3 className="w-3.5 h-3.5" />
+              </button>
+
+              <div className="hidden md:flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px] font-mono">
                 <button onClick={() => setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))} className="text-slate-400 hover:text-white">
                   <ZoomOut className="w-3 h-3" />
                 </button>
@@ -969,27 +1067,6 @@ export default function App() {
                   <ZoomIn className="w-3 h-3" />
                 </button>
               </div>
-
-              <button
-                onClick={saveSnapshot}
-                className="px-2 py-1 rounded bg-[#1B1D24] hover:bg-[#242731] border border-[#2E313D] text-[11px] text-slate-200 flex items-center gap-1"
-                title="Save PNG Snapshot (S)"
-              >
-                <Download className="w-3 h-3" />
-                <span>Snapshot</span>
-              </button>
-
-              <button
-                onClick={toggleRecording}
-                className={`px-2 py-1 rounded border text-[11px] flex items-center gap-1 ${
-                  recording
-                    ? "bg-red-500/20 border-red-500/50 text-red-300"
-                    : "bg-[#1B1D24] hover:bg-[#242731] border-[#2E313D] text-slate-200"
-                }`}
-              >
-                <Video className="w-3 h-3" />
-                <span>{recording ? "Stop" : "Record"}</span>
-              </button>
             </div>
           </div>
 
@@ -1002,7 +1079,7 @@ export default function App() {
             </div>
           )}
 
-          {/* VIDEO CANVAS */}
+          {/* FULL-STAGE CINEMA CANVAS */}
           <div
             onPointerDown={(e) => {
               if (viewMode !== "split") return;
@@ -1019,80 +1096,99 @@ export default function App() {
               draggingSplitRef.current = false;
               setLoupe(null);
             }}
-            className={`flex-1 min-h-0 relative flex items-center justify-center p-3 overflow-auto ${
+            className={`flex-1 min-h-0 relative flex items-center justify-center p-2 overflow-hidden ${
               viewMode === "split" ? "cursor-ew-resize" : "cursor-crosshair"
             }`}
           >
             <div
-              className="relative inline-flex items-center justify-center transition-transform duration-150"
+              className="relative w-full h-full flex items-center justify-center transition-transform duration-150"
               style={{ transform: `scale(${zoom})`, transformOrigin: "center center" }}
             >
-              <canvas
-                ref={canvasRef}
-                onMouseMove={handleCanvasHover}
-                className="max-w-full max-h-[calc(100vh-13rem)] object-contain rounded border border-[#262832] shadow-2xl bg-black"
-              />
+              <div className="relative max-w-full max-h-full flex items-center justify-center">
+                <canvas
+                  ref={canvasRef}
+                  onMouseMove={handleCanvasHover}
+                  className="max-w-full max-h-[calc(100vh-10.5rem)] w-auto h-auto object-contain rounded border border-[#262832] shadow-2xl bg-black"
+                />
 
-              {viewMode === "split" && (
-                <>
-                  <div
-                    className="absolute top-0 bottom-0 w-px bg-white/85 shadow-[0_0_6px_rgba(0,0,0,0.85)] pointer-events-none"
-                    style={{ left: `${splitPos * 100}%` }}
-                  >
-                    <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-[#14151A] border border-white/75 flex items-center justify-center shadow">
-                      <SplitSquareHorizontal className="w-3 h-3 text-white" />
-                    </div>
+                {/* Rule-of-Thirds & Center Crosshair Overlay */}
+                {guidesVisible && (
+                  <div className="absolute inset-0 pointer-events-none">
+                    <div className="absolute left-1/3 top-0 bottom-0 w-px bg-white/15" />
+                    <div className="absolute left-2/3 top-0 bottom-0 w-px bg-white/15" />
+                    <div className="absolute top-1/3 left-0 right-0 h-px bg-white/15" />
+                    <div className="absolute top-2/3 left-0 right-0 h-px bg-white/15" />
+                    <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 border border-white/25 rounded-full" />
                   </div>
-                  <span className="absolute top-2.5 left-2.5 px-1.5 py-0.5 rounded bg-black/65 text-[10px] font-mono text-slate-300 pointer-events-none">
-                    RAW
-                  </span>
-                  <span className="absolute top-2.5 right-2.5 px-1.5 py-0.5 rounded bg-black/65 text-[10px] font-mono text-emerald-300 pointer-events-none">
-                    GRADED
-                  </span>
-                </>
-              )}
+                )}
+
+                {viewMode === "split" && (
+                  <>
+                    <div
+                      className="absolute top-0 bottom-0 w-px bg-white/90 shadow-[0_0_6px_rgba(0,0,0,0.9)] pointer-events-none"
+                      style={{ left: `${splitPos * 100}%` }}
+                    >
+                      <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-[#14151A] border border-white/80 flex items-center justify-center shadow">
+                        <SplitSquareHorizontal className="w-3 h-3 text-white" />
+                      </div>
+                    </div>
+                    <span className="absolute top-2.5 left-2.5 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-mono text-slate-300 pointer-events-none">
+                      RAW
+                    </span>
+                    <span className="absolute top-2.5 right-2.5 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-mono text-emerald-300 pointer-events-none">
+                      GRADED
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
 
-            {/* Restrained Telemetry Overlay */}
+            {/* Compact Corner Telemetry Pill */}
             {hudVisible && telemetry && (
-              <div className="absolute bottom-4 left-4 rounded-md bg-[#14151A]/90 backdrop-blur-md border border-[#2A2D37] px-3 py-1.5 shadow-lg pointer-events-none flex items-center gap-3.5 text-[11px]">
-                <div className="flex items-baseline gap-1.5">
-                  <span className="font-mono font-semibold tabular-nums text-emerald-400 text-sm">
+              <div className="absolute bottom-3 left-3 rounded-md bg-[#14151A]/90 backdrop-blur-md border border-[#2A2D37] px-2.5 py-1.5 shadow-lg pointer-events-none flex items-center gap-3 text-[11px]">
+                <div className="flex items-baseline gap-1">
+                  <span className="font-mono font-semibold tabular-nums text-emerald-400 text-xs">
                     {telemetry.fps.toFixed(0)}
                   </span>
-                  <span className="text-slate-400">FPS</span>
+                  <span className="text-slate-400 text-[10px]">Engine FPS</span>
                 </div>
-                <div className="w-px h-4 bg-[#2A2D37]" />
-                <div className="font-mono tabular-nums text-slate-200">
-                  {telemetry.total_ms.toFixed(2)} ms
-                </div>
-                <div className="w-px h-4 bg-[#2A2D37] hidden sm:block" />
+                <div className="w-px h-3.5 bg-[#2A2D37]" />
+                <div className="font-mono tabular-nums text-slate-200">{telemetry.total_ms.toFixed(2)} ms</div>
+                <div className="w-px h-3.5 bg-[#2A2D37] hidden sm:block" />
                 <div className="hidden sm:block font-mono tabular-nums text-slate-400">
                   {telemetry.width}×{telemetry.height}
                 </div>
+                {telemetry.webcam_fps && telemetry.webcam_fps > 0 ? (
+                  <>
+                    <div className="w-px h-3.5 bg-[#2A2D37]" />
+                    <div className="font-mono tabular-nums text-sky-300">Cam {telemetry.webcam_fps.toFixed(0)} Hz</div>
+                  </>
+                ) : null}
                 {loupe && (
                   <>
-                    <div className="w-px h-4 bg-[#2A2D37] hidden md:block" />
+                    <div className="w-px h-3.5 bg-[#2A2D37] hidden md:block" />
                     <div className="hidden md:flex items-center gap-1.5 font-mono text-[10px] text-slate-300">
                       <span className="w-2.5 h-2.5 rounded-sm border border-white/25" style={{ backgroundColor: loupe.hex }} />
-                      <span>{loupe.hex}</span>
+                      <span>
+                        ({loupe.x},{loupe.y}) {loupe.hex}
+                      </span>
                     </div>
                   </>
                 )}
               </div>
             )}
 
-            <div className="absolute bottom-4 right-4 flex items-center gap-1 bg-[#14151A]/90 backdrop-blur-md border border-[#2A2D37] rounded-md p-0.5">
+            <div className="absolute bottom-3 right-3 flex items-center gap-1 bg-[#14151A]/90 backdrop-blur-md border border-[#2A2D37] rounded-md p-0.5">
               <button
                 onClick={togglePaused}
-                className="p-1.5 rounded hover:bg-[#23262F] text-slate-200"
+                className="p-1.5 rounded hover:bg-[#242833] text-slate-200"
                 title="Play / Pause (Space)"
               >
                 {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
               </button>
               <button
                 onClick={() => setHudVisible((v) => !v)}
-                className={`p-1.5 rounded hover:bg-[#23262F] ${hudVisible ? "text-emerald-400" : "text-slate-400"}`}
+                className={`p-1.5 rounded hover:bg-[#242833] ${hudVisible ? "text-emerald-400" : "text-slate-400"}`}
                 title="Toggle Overlay (H)"
               >
                 <Activity className="w-3.5 h-3.5" />
@@ -1100,7 +1196,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* BOTTOM SCOPES & BENCHMARK DRAWER */}
+          {/* BOTTOM PROFILER & BENCHMARK DRAWER */}
           <div className="shrink-0 bg-[#14151A] border-t border-[#262832]">
             <div className="h-8 px-3 flex items-center justify-between">
               <button
@@ -1116,13 +1212,13 @@ export default function App() {
                 <div className="flex items-center gap-0.5 p-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px]">
                   <button
                     onClick={() => setDrawerTab("scopes")}
-                    className={`px-2 py-0.5 rounded ${drawerTab === "scopes" ? "bg-[#23262F] text-white" : "text-slate-400"}`}
+                    className={`px-2 py-0.5 rounded ${drawerTab === "scopes" ? "bg-[#242833] text-white" : "text-slate-400"}`}
                   >
                     Scopes &amp; Timing
                   </button>
                   <button
                     onClick={() => setDrawerTab("benchmark")}
-                    className={`px-2 py-0.5 rounded ${drawerTab === "benchmark" ? "bg-[#23262F] text-white" : "text-slate-400"}`}
+                    className={`px-2 py-0.5 rounded ${drawerTab === "benchmark" ? "bg-[#242833] text-white" : "text-slate-400"}`}
                   >
                     Benchmark Table
                   </button>
@@ -1131,7 +1227,7 @@ export default function App() {
             </div>
 
             {drawerOpen && drawerTab === "scopes" && (
-              <div className="p-3 border-t border-[#262832] grid grid-cols-1 lg:grid-cols-3 gap-3 max-h-60 overflow-y-auto">
+              <div className="p-3 border-t border-[#262832] grid grid-cols-1 lg:grid-cols-3 gap-3 max-h-56 overflow-y-auto">
                 <Histogram data={telemetry?.histogram} />
 
                 <div className="rounded-md bg-[#0D0E12] border border-[#262832] p-2.5 flex flex-col justify-between">
@@ -1179,7 +1275,7 @@ export default function App() {
             )}
 
             {drawerOpen && drawerTab === "benchmark" && (
-              <div className="p-3 border-t border-[#262832] space-y-2 max-h-60 overflow-y-auto">
+              <div className="p-3 border-t border-[#262832] space-y-2 max-h-56 overflow-y-auto">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-400">
                     {benchResult
@@ -1189,7 +1285,7 @@ export default function App() {
                   {benchResult && (
                     <button
                       onClick={exportMarkdownReport}
-                      className="px-2.5 py-1 rounded bg-[#1B1D24] hover:bg-[#23262F] border border-[#2E313D] text-[11px] flex items-center gap-1.5 text-emerald-300"
+                      className="px-2.5 py-1 rounded bg-[#1B1D24] hover:bg-[#242833] border border-[#2E313D] text-[11px] flex items-center gap-1.5 text-emerald-300"
                     >
                       {copiedReport ? <Copy className="w-3 h-3" /> : <Download className="w-3 h-3" />}
                       <span>{copiedReport ? "Copied & Saved" : "Export Markdown"}</span>
@@ -1234,14 +1330,13 @@ export default function App() {
           </div>
         </main>
 
-        {/* RIGHT INSPECTOR PANEL (344px, Tabbed Workstation Layout) */}
+        {/* RIGHT INSPECTOR PANEL (352px) */}
         {inspectorOpen && (
-          <aside className="w-[344px] shrink-0 bg-[#14151A] border-l border-[#262832] flex flex-col overflow-hidden">
-            {/* Inspector Tabs */}
+          <aside className="w-[352px] shrink-0 bg-[#14151A] border-l border-[#262832] flex flex-col overflow-hidden">
             <div className="h-9 px-2 border-b border-[#262832] grid grid-cols-3 gap-1 items-center">
               {(
                 [
-                  ["color", "Color & Looks", Sparkles],
+                  ["color", "Color & LUTs", Sparkles],
                   ["focus", "Blur & Detail", Sliders],
                   ["pipeline", "Pipeline", Layers],
                 ] as const
@@ -1250,9 +1345,7 @@ export default function App() {
                   key={tab}
                   onClick={() => setInspectorTab(tab)}
                   className={`py-1 rounded text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors ${
-                    inspectorTab === tab
-                      ? "bg-[#23262F] text-white"
-                      : "text-slate-400 hover:text-slate-200"
+                    inspectorTab === tab ? "bg-[#242833] text-white" : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   <Icon className="w-3 h-3" />
@@ -1262,24 +1355,29 @@ export default function App() {
             </div>
 
             <div className="flex-1 overflow-y-auto divide-y divide-[#22242E]">
-              {/* TAB 1: COLOR & LOOKS */}
+              {/* TAB 1: COLOR & LUTS */}
               {inspectorTab === "color" && (
                 <>
-                  <section className="p-3.5 space-y-2.5">
+                  {/* Embedded Live Scope */}
+                  <div className="p-3 bg-[#101116]">
+                    <Histogram data={telemetry?.histogram} />
+                  </div>
+
+                  <section className="p-3.5 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                        One-Click Looks
+                        Studio Looks
                       </span>
-                      <span className="text-[10px] text-slate-500">Click any preset</span>
+                      <span className="text-[10px] text-slate-500">1-Click Presets</span>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       {STUDIO_LOOKS.map((look) => (
                         <button
                           key={look.id}
                           onClick={() => applyStudioLook(look)}
-                          className={`px-2.5 py-2 rounded-md border text-left transition-colors ${
+                          className={`px-2.5 py-1.5 rounded-md border text-left transition-colors ${
                             activeLook === look.id
-                              ? "bg-[#1E232D] border-emerald-500/60 text-white"
+                              ? "bg-[#1F252F] border-emerald-500/60 text-white"
                               : "bg-[#181A20] border-[#262832] text-slate-300 hover:border-[#363A47]"
                           }`}
                         >
@@ -1300,7 +1398,7 @@ export default function App() {
                           <div className="flex items-center gap-1.5">
                             <button
                               onClick={() => lutInputRef.current?.click()}
-                              className="px-2 py-0.5 rounded bg-[#1B1D24] hover:bg-[#242731] border border-[#2E313D] text-[10px] text-slate-200 flex items-center gap-1"
+                              className="px-2 py-0.5 rounded bg-[#1B1D24] hover:bg-[#242833] border border-[#2E313D] text-[10px] text-slate-200 flex items-center gap-1"
                             >
                               <Film className="w-3 h-3" />
                               <span>Load .cube</span>
@@ -1308,7 +1406,6 @@ export default function App() {
                             <button
                               onClick={() => updateStage(colorStage.id, { enabled: !colorStage.enabled })}
                               className={`p-1 rounded ${colorStage.enabled ? "text-emerald-400" : "text-slate-500"}`}
-                              title="Toggle Color Grading"
                             >
                               {colorStage.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                             </button>
@@ -1329,7 +1426,7 @@ export default function App() {
                                 onClick={() => updateStageParam(colorStage.id, "preset", p)}
                                 className={`flex items-center gap-2 px-2 py-1.5 rounded-md border text-left ${
                                   selected
-                                    ? "bg-[#1E232D] border-emerald-500/60 text-white"
+                                    ? "bg-[#1F252F] border-emerald-500/60 text-white"
                                     : "bg-[#181A20] border-[#262832] text-slate-300 hover:border-[#363A47]"
                                 }`}
                               >
@@ -1478,7 +1575,7 @@ export default function App() {
                               }}
                               className={`py-1 rounded text-[10px] font-medium border ${
                                 maskMode === mode
-                                  ? "bg-[#23262F] border-emerald-500/50 text-white"
+                                  ? "bg-[#242833] border-emerald-500/50 text-white"
                                   : "bg-[#181A20] border-[#262832] text-slate-400 hover:text-slate-200"
                               }`}
                             >
@@ -1606,79 +1703,110 @@ export default function App() {
                 </>
               )}
 
-              {/* TAB 3: PIPELINE ORDER */}
+              {/* TAB 3: PIPELINE & HARDWARE */}
               {inspectorTab === "pipeline" && (
-                <section className="p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] text-slate-400">Drag stages to change execution order</span>
-                    <button
-                      onClick={() => applyStudioLook(STUDIO_LOOKS[1])}
-                      className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Reset All</span>
-                    </button>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    {stages.map((st, idx) => (
-                      <div
-                        key={st.id}
-                        draggable
-                        onDragStart={() => setDragStageId(st.id)}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={() => handleStageDrop(st.id)}
-                        className={`px-2.5 py-2 rounded-md border flex items-center justify-between gap-2 ${
-                          st.enabled
-                            ? "bg-[#181A20] border-[#262832] text-slate-100"
-                            : "bg-[#121318] border-[#1E2028] text-slate-500"
-                        }`}
+                <>
+                  <section className="p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Stage Execution Order
+                      </span>
+                      <button
+                        onClick={() => applyStudioLook(STUDIO_LOOKS[1])}
+                        className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <GripVertical className="w-3.5 h-3.5 text-slate-600 cursor-grab shrink-0" />
-                          <span className="text-[11px] font-mono text-slate-500">{idx + 1}.</span>
-                          <span className="text-xs font-medium truncate">
-                            {st.type === "gaussian"
-                              ? "Background Blur"
-                              : st.type === "bilateral"
-                              ? "Skin & Noise Smoothing"
-                              : st.type === "color_grade"
-                              ? "Color & 3D LUT"
-                              : "Sharpness & Vignette"}
-                          </span>
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset All</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {stages.map((st, idx) => (
+                        <div
+                          key={st.id}
+                          draggable
+                          onDragStart={() => setDragStageId(st.id)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={() => handleStageDrop(st.id)}
+                          className={`px-2.5 py-2 rounded-md border flex items-center justify-between gap-2 ${
+                            st.enabled
+                              ? "bg-[#181A20] border-[#262832] text-slate-100"
+                              : "bg-[#121318] border-[#1E2028] text-slate-500"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <GripVertical className="w-3.5 h-3.5 text-slate-600 cursor-grab shrink-0" />
+                            <span className="text-[11px] font-mono text-slate-500">{idx + 1}.</span>
+                            <span className="text-xs font-medium truncate">
+                              {st.type === "gaussian"
+                                ? "Background Blur"
+                                : st.type === "bilateral"
+                                ? "Skin & Noise Smoothing"
+                                : st.type === "color_grade"
+                                ? "Color & 3D LUT"
+                                : "Sharpness & Vignette"}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              onClick={() => moveStage(idx, -1)}
+                              disabled={idx === 0}
+                              className="p-1 rounded hover:bg-white/5 disabled:opacity-30"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              onClick={() => moveStage(idx, 1)}
+                              disabled={idx === stages.length - 1}
+                              className="p-1 rounded hover:bg-white/5 disabled:opacity-30"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                            <button
+                              onClick={() => updateStage(st.id, { enabled: !st.enabled })}
+                              className={`p-1 rounded ${st.enabled ? "text-emerald-400" : "text-slate-500"}`}
+                            >
+                              {st.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            onClick={() => moveStage(idx, -1)}
-                            disabled={idx === 0}
-                            className="p-1 rounded hover:bg-white/5 disabled:opacity-30"
-                          >
-                            <ArrowUp className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={() => moveStage(idx, 1)}
-                            disabled={idx === stages.length - 1}
-                            className="p-1 rounded hover:bg-white/5 disabled:opacity-30"
-                          >
-                            <ArrowDown className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={() => updateStage(st.id, { enabled: !st.enabled })}
-                            className={`p-1 rounded ${st.enabled ? "text-emerald-400" : "text-slate-500"}`}
-                          >
-                            {st.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                          </button>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="p-3.5 space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Detected Hardware Backends
+                    </div>
+                    <div className="space-y-1.5">
+                      {capabilities.map((cap) => (
+                        <div
+                          key={cap.type}
+                          className="px-2.5 py-2 rounded-md bg-[#181A20] border border-[#262832] flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-medium text-slate-200">{cap.name}</div>
+                            <div className="text-[10px] text-slate-500 truncate">{cap.device_name}</div>
+                          </div>
+                          <div className="text-right shrink-0 font-mono text-[10px]">
+                            <span className={cap.available ? "text-emerald-400" : "text-slate-600"}>
+                              {cap.available ? "READY" : "N/A"}
+                            </span>
+                            {cap.vram_bytes > 0 && (
+                              <div className="text-slate-500">{(cap.vram_bytes / (1024 ** 3)).toFixed(1)} GB</div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
+                      ))}
+                    </div>
+                  </section>
+                </>
               )}
             </div>
 
             <div className="px-3 py-2 border-t border-[#262832] text-[10px] font-mono text-slate-500 flex items-center justify-between">
               <span>Click value to reset slider</span>
-              <span>Space · 1-4 · S · ?</span>
+              <span>1-5 · B · G · S · ?</span>
             </div>
           </aside>
         )}
