@@ -3,11 +3,12 @@
   <h1>vecframe (<code>deskcam-accel</code>)</h1>
   <p><strong>Hand-Engineered C++20 · AVX2+FMA+OpenMP · NVIDIA CUDA · Vulkan Compute</strong><br/>Real-time video &amp; image filter acceleration engine with zero-copy <code>pybind11</code> NumPy bindings and an interactive Control &amp; Profiler Studio UI.</p>
   <p>
-    <img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-blue?style=flat-square" />
-    <img alt="CUDA" src="https://img.shields.io/badge/CUDA-Shared%20Mem%20%2B%20Tex3D-76B900?style=flat-square" />
-    <img alt="AVX2" src="https://img.shields.io/badge/SIMD-AVX2%20%2B%20FMA%20%2B%20OpenMP-0071C5?style=flat-square" />
-    <img alt="Vulkan" src="https://img.shields.io/badge/Vulkan-Compute%20SPIR--V-AC162C?style=flat-square" />
-    <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-10B981?style=flat-square" />
+    <img alt="C++20" src="docs/images/badges/cpp20.svg" height="22" />
+    <img alt="CUDA SharedMem + Tex3D" src="docs/images/badges/cuda.svg" height="22" />
+    <img alt="AVX2 FMA + OpenMP" src="docs/images/badges/avx2.svg" height="22" />
+    <img alt="Vulkan Compute SPIR-V" src="docs/images/badges/vulkan.svg" height="22" />
+    <img alt="pybind11 Zero-Copy DMA" src="docs/images/badges/python.svg" height="22" />
+    <img alt="MIT License" src="docs/images/badges/mit.svg" height="22" />
   </p>
 </div>
 

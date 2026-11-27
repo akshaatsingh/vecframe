@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="174" height="22" viewBox="0 0 174 22" role="img" aria-label="pybind11 Zero-Copy NumPy">
+  <rect width="174" height="22" rx="4" fill="#181B22" stroke="#2D3342" stroke-width="1"/>
+  <rect x="1" y="1" width="70" height="20" rx="3" fill="#B45309"/>
+  <g transform="translate(6,5.5)" fill="none" stroke="#FEF3C7" stroke-width="1.3" stroke-linecap="round">
+    <path d="M1 3h8M7 1l2 2-2 2M11 8H3M5 6L3 8l2 2"/>
+  </g>
+  <text x="45" y="14.5" text-anchor="middle" fill="#FFFFFF" font-family="ui-sans-serif,system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="700">pybind11</text>
+  <text x="122" y="14.5" text-anchor="middle" fill="#FDE68A" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10.5" font-weight="600">Zero-Copy DMA</text>
+</svg>
