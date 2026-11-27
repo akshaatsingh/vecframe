@@ -986,12 +986,12 @@ export default function App() {
         {/* CENTER THEATER STAGE */}
         <main className="flex-1 min-w-0 flex flex-col bg-[radial-gradient(ellipse_at_center,_#141720_0%,_#090A0D_78%)]">
           {/* Single-Row Theater Transport & View Strip */}
-          <div className="h-10 shrink-0 px-3 bg-[#0E0F14]/90 border-b border-[#1E202A] flex items-center justify-between gap-2 overflow-x-auto">
-            <div className="flex items-center gap-1.5 shrink-0">
+          <div className="min-h-10 shrink-0 py-1 px-3 bg-[#0E0F14]/90 border-b border-[#1E202A] flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center gap-1">
               <div className="flex items-center p-0.5 rounded bg-[#14161D] border border-[#242732] text-[11px]">
                 {(
                   [
-                    ["portrait", "Studio Lens"],
+                    ["portrait", "Lens"],
                     ["loft", "Loft"],
                     ["calibration", "Chart"],
                   ] as const
@@ -1013,21 +1013,21 @@ export default function App() {
 
               <button
                 onClick={toggleWebcam}
-                className={`px-2.5 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 border transition-colors ${
+                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 border transition-colors ${
                   webcamActive
                     ? "bg-emerald-600/20 border-emerald-500/40 text-emerald-300"
                     : "bg-[#14161D] border-[#242732] text-slate-300 hover:border-[#363A47]"
                 }`}
               >
                 <Camera className="w-3 h-3" />
-                <span>{webcamActive ? "Stop Cam" : "Webcam"}</span>
+                <span>{webcamActive ? "Stop" : "Webcam"}</span>
               </button>
 
               {webcamActive && cameras.length > 1 && (
                 <select
                   value={selectedCamId}
                   onChange={(e) => startWebcamStream(e.target.value)}
-                  className="bg-[#14161D] border border-[#242732] rounded px-2 py-0.5 text-[11px] text-slate-200 max-w-[130px]"
+                  className="bg-[#14161D] border border-[#242732] rounded px-1.5 py-0.5 text-[11px] text-slate-200 max-w-[120px]"
                 >
                   {cameras.map((c, idx) => (
                     <option key={c.deviceId} value={c.deviceId}>
@@ -1042,11 +1042,11 @@ export default function App() {
                 className="px-2 py-1 rounded text-[11px] font-medium bg-[#14161D] border border-[#242732] text-slate-300 hover:border-[#363A47] flex items-center gap-1"
               >
                 <FileUp className="w-3 h-3" />
-                <span>Open Media</span>
+                <span>Media</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5">
               <div className="flex items-center p-0.5 rounded bg-[#14161D] border border-[#242732] text-[11px]">
                 {(
                   [
