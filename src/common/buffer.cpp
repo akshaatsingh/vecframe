@@ -124,4 +124,49 @@ bool PinnedRingBuffer::is_cuda_pinned() const noexcept {
   return impl_->cuda_pinned;
 }
 
+void* alloc_pinned_host(size_t bytes, bool& out_cuda_pinned) {
+  out_cuda_pinned = false;
+  if (bytes == 0)
+    return nullptr;
+  const size_t padded = ((bytes + AlignedBuffer::kAlignment - 1) / AlignedBuffer::kAlignment) *
+                        AlignedBuffer::kAlignment;
+#ifdef DESKCAM_HAS_CUDA
+  int device_count = 0;
+  if (cudaGetDeviceCount(&device_count) == cudaSuccess && device_count > 0) {
+    void* mem = nullptr;
+    if (cudaHostAlloc(&mem, padded, cudaHostAllocDefault) == cudaSuccess && mem) {
+      out_cuda_pinned = true;
+      return mem;
+    }
+  }
+#endif
+  void* mem = nullptr;
+#if defined(_WIN32)
+  mem = _aligned_malloc(padded, AlignedBuffer::kAlignment);
+#else
+  if (posix_memalign(&mem, AlignedBuffer::kAlignment, padded) != 0) {
+    mem = nullptr;
+  }
+#endif
+  if (!mem)
+    throw std::bad_alloc();
+  return mem;
+}
+
+void free_pinned_host(void* ptr, bool cuda_pinned) noexcept {
+  if (!ptr)
+    return;
+#ifdef DESKCAM_HAS_CUDA
+  if (cuda_pinned) {
+    cudaFreeHost(ptr);
+    return;
+  }
+#endif
+#if defined(_WIN32)
+  _aligned_free(ptr);
+#else
+  std::free(ptr);
+#endif
+}
+
 }  // namespace deskcam_accel

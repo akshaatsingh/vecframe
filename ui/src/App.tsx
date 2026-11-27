@@ -23,7 +23,8 @@ import {
   Pause,
   Play,
   RotateCcw,
-  SlidersHorizontal,
+  Sliders,
+  Sparkles,
   SplitSquareHorizontal,
   Video,
   ZoomIn,
@@ -62,18 +63,8 @@ const BACKEND_COLORS: Record<string, string> = {
 };
 
 const DEFAULT_STAGES: FilterStageConfig[] = [
-  {
-    id: "stage-gaussian",
-    type: "gaussian",
-    enabled: true,
-    params: { radius: 8, sigma: 4.0 },
-  },
-  {
-    id: "stage-bilateral",
-    type: "bilateral",
-    enabled: true,
-    params: { radius: 3, sigma_space: 3.5, sigma_color: 24.0 },
-  },
+  { id: "stage-gaussian", type: "gaussian", enabled: true, params: { radius: 8, sigma: 4.0 } },
+  { id: "stage-bilateral", type: "bilateral", enabled: true, params: { radius: 3, sigma_space: 3.5, sigma_color: 24.0 } },
   {
     id: "stage-color",
     type: "color_grade",
@@ -88,17 +79,13 @@ const DEFAULT_STAGES: FilterStageConfig[] = [
       aces_tonemap: true,
     },
   },
-  {
-    id: "stage-enhance",
-    type: "enhance",
-    enabled: true,
-    params: { sharpen: 0.25, vignette: 0.15 },
-  },
+  { id: "stage-enhance", type: "enhance", enabled: true, params: { sharpen: 0.25, vignette: 0.15 } },
 ];
 
 interface StudioLook {
   id: string;
   label: string;
+  desc: string;
   maskMode: MaskMode;
   stages: FilterStageConfig[];
 }
@@ -107,6 +94,7 @@ const STUDIO_LOOKS: StudioLook[] = [
   {
     id: "podcast",
     label: "Studio Clean",
+    desc: "Natural skin + soft backdrop",
     maskMode: "portrait",
     stages: [
       { id: "stage-gaussian", type: "gaussian", enabled: true, params: { radius: 9, sigma: 4.5 } },
@@ -123,6 +111,7 @@ const STUDIO_LOOKS: StudioLook[] = [
   {
     id: "cinema",
     label: "Warm Cinema",
+    desc: "Teal & Orange + ACES film",
     maskMode: "portrait",
     stages: [
       { id: "stage-gaussian", type: "gaussian", enabled: true, params: { radius: 11, sigma: 5.5 } },
@@ -133,12 +122,13 @@ const STUDIO_LOOKS: StudioLook[] = [
         enabled: true,
         params: { preset: "cinematic_teal_orange", intensity: 0.9, exposure: 0.05, contrast: 1.08, saturation: 1.1, temperature: 0.12, aces_tonemap: true },
       },
-      { id: "stage-enhance", type: "enhance", enabled: true, params: { sharpen: 0.22, vignette: 0.3 } },
+      { id: "stage-enhance", type: "enhance", enabled: true, params: { sharpen: 0.22, vignette: 0.28 } },
     ],
   },
   {
     id: "tech",
     label: "Crisp Desk",
+    desc: "Sharp edges + Kodak print",
     maskMode: "spotlight",
     stages: [
       { id: "stage-gaussian", type: "gaussian", enabled: true, params: { radius: 6, sigma: 3.0 } },
@@ -155,6 +145,7 @@ const STUDIO_LOOKS: StudioLook[] = [
   {
     id: "noir",
     label: "Noir Film",
+    desc: "Monochrome high contrast",
     maskMode: "portrait",
     stages: [
       { id: "stage-gaussian", type: "gaussian", enabled: true, params: { radius: 10, sigma: 5.0 } },
@@ -171,10 +162,64 @@ const STUDIO_LOOKS: StudioLook[] = [
   {
     id: "bypass",
     label: "Raw Off",
+    desc: "Bypass all effects",
     maskMode: "portrait",
     stages: DEFAULT_STAGES.map((s) => ({ ...s, enabled: false })),
   },
 ];
+
+interface SliderRowProps {
+  label: string;
+  valueText: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  defaultVal: number;
+  centerDetent?: boolean;
+  onChange: (val: number) => void;
+}
+
+const SliderRow: React.FC<SliderRowProps> = ({
+  label,
+  valueText,
+  value,
+  min,
+  max,
+  step,
+  defaultVal,
+  centerDetent,
+  onChange,
+}) => (
+  <div className="space-y-1">
+    <div className="flex items-center justify-between text-[11px]">
+      <span className="text-slate-300">{label}</span>
+      <button
+        type="button"
+        onClick={() => onChange(defaultVal)}
+        title="Click to reset to default"
+        className="font-mono tabular-nums text-slate-300 hover:text-emerald-400 transition-colors"
+      >
+        {valueText}
+      </button>
+    </div>
+    <div className="relative flex items-center">
+      {centerDetent && (
+        <span className="absolute left-1/2 -translate-x-1/2 w-px h-2 bg-slate-500/70 pointer-events-none" />
+      )}
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onDoubleClick={() => onChange(defaultVal)}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full studio-slider relative z-10"
+      />
+    </div>
+  </div>
+);
 
 export default function App() {
   const [capabilities, setCapabilities] = useState<BackendCapability[]>([]);
@@ -194,6 +239,7 @@ export default function App() {
   const [zoom, setZoom] = useState(1);
   const [hudVisible, setHudVisible] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorTab, setInspectorTab] = useState<"color" | "focus" | "pipeline">("color");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<"scopes" | "benchmark">("scopes");
   const [helpOpen, setHelpOpen] = useState(false);
@@ -207,16 +253,20 @@ export default function App() {
 
   const [wsConnected, setWsConnected] = useState(false);
   const [webcamActive, setWebcamActive] = useState(false);
-  const [sourceLabel, setSourceLabel] = useState("Demo Studio Scene");
+  const [sourceLabel, setSourceLabel] = useState("Studio Portrait Scene");
   const [notice, setNotice] = useState<string | null>(null);
   const [dragStageId, setDragStageId] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
-  const [loupe, setLoupe] = useState<{ x: number; y: number; rgb: string; hex: string } | null>(null);
+  const [loupe, setLoupe] = useState<{ x: number; y: number; hex: string } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const exportCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const lastBeforeBmpRef = useRef<ImageBitmap | null>(null);
+  const decodingFrameRef = useRef(false);
+  const latestBufferRef = useRef<ArrayBuffer | null>(null);
+
   const wsRef = useRef<WebSocket | null>(null);
+  const webcamWsRef = useRef<WebSocket | null>(null);
   const draggingSplitRef = useRef(false);
   const webcamVideoRef = useRef<HTMLVideoElement | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
@@ -229,18 +279,9 @@ export default function App() {
   viewModeRef.current = viewMode;
   splitPosRef.current = splitPos;
 
-  const hasCuda = useMemo(
-    () => capabilities.some((c) => c.type === "gpu_cuda" && c.available),
-    [capabilities]
-  );
-  const hasVulkan = useMemo(
-    () => capabilities.some((c) => c.type === "gpu_vulkan" && c.available),
-    [capabilities]
-  );
-  const hasOpenCV = useMemo(
-    () => capabilities.some((c) => c.type === "opencv" && c.available),
-    [capabilities]
-  );
+  const hasCuda = useMemo(() => capabilities.some((c) => c.type === "gpu_cuda" && c.available), [capabilities]);
+  const hasVulkan = useMemo(() => capabilities.some((c) => c.type === "gpu_vulkan" && c.available), [capabilities]);
+  const hasOpenCV = useMemo(() => capabilities.some((c) => c.type === "opencv" && c.available), [capabilities]);
 
   useEffect(() => {
     fetch("/api/status")
@@ -292,44 +333,41 @@ export default function App() {
     [maskMode, maskScale, showMaskOverlay]
   );
 
+  // Zero-backpressure WebSocket frame decoder & renderer
   useEffect(() => {
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
     const wsUrl = `${proto}://${window.location.host}/ws/stream`;
     let closed = false;
 
-    const connect = () => {
-      const ws = new WebSocket(wsUrl);
-      ws.binaryType = "arraybuffer";
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        setWsConnected(true);
-        setNotice(null);
-      };
-
-      ws.onclose = () => {
-        setWsConnected(false);
-        if (!closed) setTimeout(connect, 1200);
-      };
-
-      ws.onmessage = async (ev) => {
-        if (!(ev.data instanceof ArrayBuffer)) return;
-        const buf = ev.data;
+    const processBuffer = async (buf: ArrayBuffer) => {
+      decodingFrameRef.current = true;
+      try {
         const view = new DataView(buf);
         const headerLen = view.getUint32(0, true);
         const beforeLen = view.getUint32(4, true);
 
         const headerBytes = new Uint8Array(buf, 8, headerLen);
         const tel: TelemetryPacket = JSON.parse(new TextDecoder().decode(headerBytes));
-        const beforeBlob = new Blob([new Uint8Array(buf, 8 + headerLen, beforeLen)], { type: "image/jpeg" });
         const afterBlob = new Blob([new Uint8Array(buf, 8 + headerLen + beforeLen)], { type: "image/jpeg" });
 
-        const [beforeBmp, afterBmp] = await Promise.all([
-          createImageBitmap(beforeBlob),
-          createImageBitmap(afterBlob),
-        ]);
+        let beforeBmp = lastBeforeBmpRef.current;
+        let afterBmp: ImageBitmap;
 
-        // Keep an offscreen copy of the clean processed output for snapshots & video recording
+        if (beforeLen > 0) {
+          const beforeBlob = new Blob([new Uint8Array(buf, 8 + headerLen, beforeLen)], { type: "image/jpeg" });
+          const [newBefore, newAfter] = await Promise.all([
+            createImageBitmap(beforeBlob),
+            createImageBitmap(afterBlob),
+          ]);
+          if (lastBeforeBmpRef.current) lastBeforeBmpRef.current.close();
+          lastBeforeBmpRef.current = newBefore;
+          beforeBmp = newBefore;
+          afterBmp = newAfter;
+        } else {
+          afterBmp = await createImageBitmap(afterBlob);
+          if (!beforeBmp) beforeBmp = afterBmp;
+        }
+
         if (!exportCanvasRef.current) {
           exportCanvasRef.current = document.createElement("canvas");
         }
@@ -371,14 +409,45 @@ export default function App() {
           }
         }
 
-        beforeBmp.close();
-        afterBmp.close();
+        if (afterBmp !== lastBeforeBmpRef.current) {
+          afterBmp.close();
+        }
 
         setTelemetry(tel);
         setFpsHistory((prev) => {
           const cur = prev[tel.backend] || [];
           return { ...prev, [tel.backend]: [...cur.slice(-39), tel.fps] };
         });
+      } finally {
+        decodingFrameRef.current = false;
+        const queued = latestBufferRef.current;
+        if (queued) {
+          latestBufferRef.current = null;
+          void processBuffer(queued);
+        }
+      }
+    };
+
+    const connect = () => {
+      const ws = new WebSocket(wsUrl);
+      ws.binaryType = "arraybuffer";
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        setWsConnected(true);
+        setNotice(null);
+      };
+      ws.onclose = () => {
+        setWsConnected(false);
+        if (!closed) setTimeout(connect, 1000);
+      };
+      ws.onmessage = (ev) => {
+        if (!(ev.data instanceof ArrayBuffer)) return;
+        if (decodingFrameRef.current) {
+          latestBufferRef.current = ev.data;  // Drop older stale frame; render only freshest
+          return;
+        }
+        void processBuffer(ev.data);
       };
     };
 
@@ -386,6 +455,7 @@ export default function App() {
     return () => {
       closed = true;
       wsRef.current?.close();
+      lastBeforeBmpRef.current?.close();
     };
   }, []);
 
@@ -440,7 +510,7 @@ export default function App() {
       return;
     }
     recordedChunksRef.current = [];
-    const stream = target.captureStream(30);
+    const stream = target.captureStream(60);
     const rec = new MediaRecorder(stream, { mimeType: "video/webm" });
     rec.ondataavailable = (e) => {
       if (e.data.size > 0) recordedChunksRef.current.push(e.data);
@@ -458,7 +528,7 @@ export default function App() {
     recorderRef.current = rec;
     rec.start();
     setRecording(true);
-    setNotice("Recording processed output...");
+    setNotice("Recording processed video...");
   };
 
   useEffect(() => {
@@ -468,24 +538,16 @@ export default function App() {
       if (e.code === "Space") {
         e.preventDefault();
         togglePaused();
-      } else if (e.key === "1") {
-        switchBackend("cpu_naive");
-      } else if (e.key === "2" && hasOpenCV) {
-        switchBackend("opencv");
-      } else if (e.key === "3") {
-        switchBackend("cpu_simd");
-      } else if (e.key === "4") {
+      } else if (e.key === "1") switchBackend("cpu_naive");
+      else if (e.key === "2" && hasOpenCV) switchBackend("opencv");
+      else if (e.key === "3") switchBackend("cpu_simd");
+      else if (e.key === "4") {
         if (hasCuda) switchBackend("gpu_cuda");
         else if (hasVulkan) switchBackend("gpu_vulkan");
-      } else if (e.key.toLowerCase() === "b") {
-        setViewMode((v) => (v === "split" ? "after" : "split"));
-      } else if (e.key.toLowerCase() === "h") {
-        setHudVisible((v) => !v);
-      } else if (e.key.toLowerCase() === "s") {
-        saveSnapshot();
-      } else if (e.key === "?") {
-        setHelpOpen((v) => !v);
-      }
+      } else if (e.key.toLowerCase() === "b") setViewMode((v) => (v === "split" ? "after" : "split"));
+      else if (e.key.toLowerCase() === "h") setHudVisible((v) => !v);
+      else if (e.key.toLowerCase() === "s") saveSnapshot();
+      else if (e.key === "?") setHelpOpen((v) => !v);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -494,8 +556,7 @@ export default function App() {
   const updateSplitFromClientX = (clientX: number) => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return;
-    const ratio = Math.min(0.98, Math.max(0.02, (clientX - rect.left) / rect.width));
-    setSplitPos(ratio);
+    setSplitPos(Math.min(0.98, Math.max(0.02, (clientX - rect.left) / rect.width)));
   };
 
   const handleCanvasHover = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -509,7 +570,7 @@ export default function App() {
     if (!ctx) return;
     const px = ctx.getImageData(x, y, 1, 1).data;
     const hex = `#${[px[0], px[1], px[2]].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
-    setLoupe({ x, y, rgb: `${px[0]}, ${px[1]}, ${px[2]}`, hex: hex.toUpperCase() });
+    setLoupe({ x, y, hex: hex.toUpperCase() });
   };
 
   const applyStudioLook = (look: StudioLook) => {
@@ -579,8 +640,7 @@ export default function App() {
     setBenchRunning(true);
     try {
       const res = await fetch(`/api/benchmark/run?res=${resolution}`, { method: "POST" });
-      const data: BenchmarkSuiteResult = await res.json();
-      setBenchResult(data);
+      setBenchResult(await res.json());
     } finally {
       setBenchRunning(false);
     }
@@ -593,7 +653,7 @@ export default function App() {
       setCopiedReport(true);
       setTimeout(() => setCopiedReport(false), 2000);
     } catch {
-      // ignore clipboard errors
+      // ignore
     }
     const blob = new Blob([benchResult.markdown], { type: "text/markdown" });
     const url = URL.createObjectURL(blob);
@@ -614,7 +674,7 @@ export default function App() {
     if (data.ok) {
       setWebcamActive(false);
       setSourceLabel(file.name);
-      setNotice(`Loaded ${data.mode === "video" ? "video loop" : "image"}: ${file.name}`);
+      setNotice(`Loaded ${data.mode === "video" ? "video" : "image"}: ${file.name}`);
     }
   };
 
@@ -639,11 +699,12 @@ export default function App() {
     if (webcamActive) {
       const stream = webcamVideoRef.current?.srcObject as MediaStream | null;
       stream?.getTracks().forEach((t) => t.stop());
+      webcamWsRef.current?.close();
       setWebcamActive(false);
     }
     await fetch("/api/reset-pattern", { method: "POST" });
-    setSourceLabel("Demo Studio Scene");
-    setNotice("Switched back to Demo Studio Scene.");
+    setSourceLabel("Studio Portrait Scene");
+    setNotice(null);
   };
 
   const toggleWebcam = async () => {
@@ -652,56 +713,98 @@ export default function App() {
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
+      });
       if (webcamVideoRef.current) {
         webcamVideoRef.current.srcObject = stream;
         await webcamVideoRef.current.play();
       }
       setWebcamActive(true);
       setSourceLabel("Live Webcam");
-      setNotice("Live webcam active.");
+      setNotice("Live webcam streaming over binary WebSocket.");
     } catch {
-      setNotice("No webcam available or permission denied — keeping Demo Studio Scene.");
+      setNotice("No webcam available or permission denied — staying on Studio Portrait Scene.");
     }
   };
 
+  // High-speed binary WebSocket webcam capture loop (no HTTP overhead!)
   useEffect(() => {
     if (!webcamActive) return;
+    const proto = window.location.protocol === "https:" ? "wss" : "ws";
+    const wws = new WebSocket(`${proto}://${window.location.host}/ws/webcam`);
+    wws.binaryType = "arraybuffer";
+    webcamWsRef.current = wws;
+
     const offscreen = document.createElement("canvas");
-    const timer = setInterval(() => {
+    let stopped = false;
+    let encoding = false;
+
+    const pump = () => {
+      if (stopped) return;
       const vid = webcamVideoRef.current;
-      if (!vid || vid.videoWidth === 0) return;
-      offscreen.width = vid.videoWidth;
-      offscreen.height = vid.videoHeight;
-      const ctx = offscreen.getContext("2d");
-      if (!ctx) return;
-      ctx.drawImage(vid, 0, 0);
-      offscreen.toBlob((blob) => {
-        if (!blob) return;
-        const fd = new FormData();
-        fd.append("file", blob, "webcam.jpg");
-        fetch("/api/upload", { method: "POST", body: fd }).catch(() => {});
-      }, "image/jpeg", 0.85);
-    }, 90);
-    return () => clearInterval(timer);
+      if (
+        vid &&
+        vid.videoWidth > 0 &&
+        !encoding &&
+        wws.readyState === WebSocket.OPEN &&
+        wws.bufferedAmount < 65536
+      ) {
+        const capW = Math.min(1280, vid.videoWidth);
+        const capH = Math.round((capW / vid.videoWidth) * vid.videoHeight);
+        if (offscreen.width !== capW || offscreen.height !== capH) {
+          offscreen.width = capW;
+          offscreen.height = capH;
+        }
+        const ctx = offscreen.getContext("2d");
+        if (ctx) {
+          encoding = true;
+          ctx.drawImage(vid, 0, 0, capW, capH);
+          offscreen.toBlob(
+            async (blob) => {
+              if (blob && !stopped && wws.readyState === WebSocket.OPEN) {
+                wws.send(await blob.arrayBuffer());
+              }
+              encoding = false;
+            },
+            "image/jpeg",
+            0.78
+          );
+        }
+      }
+      requestAnimationFrame(pump);
+    };
+
+    const rafId = requestAnimationFrame(pump);
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(rafId);
+      wws.close();
+      webcamWsRef.current = null;
+    };
   }, [webcamActive]);
 
-  const backendButtons: Array<{ key: BackendKey; label: string; shortcut: string; available: boolean }> = [
-    { key: "cpu_naive", label: "Naive C++", shortcut: "1", available: true },
-    { key: "opencv", label: "OpenCV", shortcut: "2", available: hasOpenCV },
-    { key: "cpu_simd", label: "AVX2 SIMD", shortcut: "3", available: true },
-    { key: "gpu_cuda", label: "CUDA", shortcut: "4", available: hasCuda },
-    { key: "gpu_vulkan", label: "Vulkan", shortcut: "5", available: hasVulkan },
+  const backendButtons: Array<{ key: BackendKey; label: string; available: boolean }> = [
+    { key: "cpu_naive", label: "Naive", available: true },
+    { key: "opencv", label: "OpenCV", available: hasOpenCV },
+    { key: "cpu_simd", label: "AVX2", available: true },
+    { key: "gpu_cuda", label: "CUDA", available: hasCuda },
+    { key: "gpu_vulkan", label: "Vulkan", available: hasVulkan },
   ];
 
   const activeCap = capabilities.find((c) => c.type === activeBackend);
+  const gaussStage = stages.find((s) => s.type === "gaussian");
+  const bilatStage = stages.find((s) => s.type === "bilateral");
+  const colorStage = stages.find((s) => s.type === "color_grade");
+  const enhStage = stages.find((s) => s.type === "enhance");
+
   const totalMs = telemetry?.total_ms || 0.001;
   const h2dPct = telemetry ? (telemetry.h2d_ms / totalMs) * 100 : 0;
   const kernPct = telemetry ? (telemetry.kernel_ms / totalMs) * 100 : 100;
   const d2hPct = telemetry ? (telemetry.d2h_ms / totalMs) * 100 : 0;
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0B0C10] text-slate-100 select-none">
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0D0E12] text-[#E5E7EB] select-none">
       <video ref={webcamVideoRef} className="hidden" muted playsInline />
       <input
         ref={mediaInputRef}
@@ -711,31 +814,25 @@ export default function App() {
         onChange={handleMediaUpload}
       />
       <input ref={lutInputRef} type="file" accept=".cube" className="hidden" onChange={handleCubeUpload} />
-
       <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
 
-      {/* TOP BAR */}
-      <header className="h-12 shrink-0 px-3 bg-[#13151B] border-b border-white/[0.08] flex items-center justify-between gap-2">
+      {/* TOP WORKSTATION BAR (44px) */}
+      <header className="h-11 shrink-0 px-3 bg-[#14151A] border-b border-[#262832] flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2 font-semibold text-sm tracking-tight text-slate-100">
-            <span className="w-6 h-6 rounded-md bg-[#1D222D] border border-white/10 flex items-center justify-center text-emerald-400">
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-            </span>
+          <div className="flex items-center gap-2 text-[13px] font-semibold tracking-tight text-white">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
             <span>deskcam</span>
-            <span className="text-slate-500 font-normal hidden sm:inline">Studio</span>
+            <span className="text-slate-500 font-normal">Studio</span>
           </div>
 
-          <div
-            className="hidden lg:flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#0B0C10] border border-white/[0.07] text-[11px] text-slate-300 truncate max-w-[270px]"
-            title="Detected compute hardware"
-          >
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${wsConnected ? "bg-emerald-400" : "bg-amber-400"}`} />
-            <span className="truncate">{activeCap?.device_name || telemetry?.device_name || "Detecting device..."}</span>
+          <div className="hidden lg:flex items-center gap-2 px-2 py-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px] text-slate-400 truncate max-w-[260px]">
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${wsConnected ? "bg-emerald-500" : "bg-amber-500"}`} />
+            <span className="truncate">{activeCap?.device_name || telemetry?.device_name || "Detecting..."}</span>
           </div>
         </div>
 
         {/* Engine Switcher */}
-        <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#0B0C10] border border-white/[0.08]">
+        <div className="flex items-center p-0.5 rounded-md bg-[#0D0E12] border border-[#262832]">
           {backendButtons.map((b) => {
             const isActive = activeBackend === b.key;
             return (
@@ -743,13 +840,12 @@ export default function App() {
                 key={b.key}
                 disabled={!b.available}
                 onClick={() => switchBackend(b.key)}
-                title={b.available ? `Switch to ${b.label}` : `${b.label} unavailable`}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150 ${
+                className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
                   isActive
-                    ? "bg-[#222631] text-white border border-white/15"
+                    ? "bg-[#23262F] text-white"
                     : b.available
-                    ? "text-slate-400 hover:text-slate-100 border border-transparent"
-                    : "text-slate-600 cursor-not-allowed border border-transparent"
+                    ? "text-slate-400 hover:text-slate-200"
+                    : "text-slate-600 cursor-not-allowed"
                 }`}
               >
                 {b.label}
@@ -758,15 +854,15 @@ export default function App() {
           })}
         </div>
 
-        {/* Resolution + Benchmark + Help */}
-        <div className="flex items-center gap-2">
-          <div className="hidden sm:flex items-center p-0.5 rounded-lg bg-[#0B0C10] border border-white/[0.08]">
+        {/* Resolution + Benchmark + Guide */}
+        <div className="flex items-center gap-1.5">
+          <div className="hidden sm:flex items-center p-0.5 rounded-md bg-[#0D0E12] border border-[#262832]">
             {(["720p", "1080p", "4K"] as ResolutionKey[]).map((r) => (
               <button
                 key={r}
                 onClick={() => switchResolution(r)}
-                className={`px-2 py-1 rounded-md text-[11px] font-mono transition-colors ${
-                  resolution === r ? "bg-[#222631] text-white" : "text-slate-400 hover:text-slate-200"
+                className={`px-2 py-1 rounded text-[11px] font-mono transition-colors ${
+                  resolution === r ? "bg-[#23262F] text-white" : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 {r}
@@ -777,15 +873,15 @@ export default function App() {
           <button
             onClick={runFullBenchmark}
             disabled={benchRunning}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white transition-colors flex items-center gap-1.5 disabled:opacity-60"
+            className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#22252E] hover:bg-[#2C303C] border border-[#343846] text-slate-100 flex items-center gap-1.5 disabled:opacity-50"
           >
-            <BarChart3 className="w-3.5 h-3.5" />
+            <BarChart3 className="w-3.5 h-3.5 text-emerald-400" />
             <span className="hidden md:inline">{benchRunning ? "Running..." : "Benchmark"}</span>
           </button>
 
           <button
             onClick={() => setHelpOpen(true)}
-            className="p-1.5 rounded-lg bg-[#0B0C10] border border-white/[0.08] text-slate-400 hover:text-white"
+            className="p-1.5 rounded-md hover:bg-[#23262F] text-slate-400 hover:text-white"
             title="Shortcuts & Guide (?)"
           >
             <HelpCircle className="w-4 h-4" />
@@ -793,40 +889,38 @@ export default function App() {
 
           <button
             onClick={() => setInspectorOpen((v) => !v)}
-            className="p-1.5 rounded-lg bg-[#0B0C10] border border-white/[0.08] text-slate-400 hover:text-white"
-            title="Toggle Filter Panel"
+            className="p-1.5 rounded-md hover:bg-[#23262F] text-slate-400 hover:text-white"
+            title="Toggle Inspector"
           >
             {inspectorOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
           </button>
         </div>
       </header>
 
-      {/* BODY */}
+      {/* MAIN WORKSPACE */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* VIEWPORT ZONE */}
-        <main className="flex-1 min-w-0 flex flex-col bg-[#0B0C10] relative">
-          {/* Secondary Viewport Action Strip (Source, View Mode, Zoom, Export) */}
-          <div className="h-10 shrink-0 px-3 bg-[#101218] border-b border-white/[0.06] flex items-center justify-between gap-2 overflow-x-auto">
-            {/* Input Source */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span className="text-[11px] text-slate-500 mr-1">Source:</span>
+        {/* LEFT/CENTER VIEWPORT */}
+        <main className="flex-1 min-w-0 flex flex-col bg-[#0D0E12]">
+          {/* Viewport Transport Strip */}
+          <div className="h-9 shrink-0 px-3 bg-[#111217] border-b border-[#22242D] flex items-center justify-between gap-2 overflow-x-auto">
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 onClick={resetToDemo}
-                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 transition-colors ${
-                  !webcamActive && sourceLabel === "Demo Studio Scene"
-                    ? "bg-[#222631] text-white"
-                    : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
+                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 ${
+                  !webcamActive && sourceLabel === "Studio Portrait Scene"
+                    ? "bg-[#23262F] text-white"
+                    : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 <ImageIcon className="w-3 h-3" />
-                <span>Demo Scene</span>
+                <span>Studio Demo</span>
               </button>
               <button
                 onClick={toggleWebcam}
-                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 transition-colors ${
+                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 ${
                   webcamActive
-                    ? "bg-emerald-600/25 text-emerald-300 border border-emerald-500/40"
-                    : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
+                    ? "bg-emerald-600/20 text-emerald-300 border border-emerald-500/40"
+                    : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 <Camera className="w-3 h-3" />
@@ -834,29 +928,28 @@ export default function App() {
               </button>
               <button
                 onClick={() => mediaInputRef.current?.click()}
-                className="px-2 py-1 rounded text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/[0.05] flex items-center gap-1.5"
+                className="px-2 py-1 rounded text-[11px] font-medium text-slate-400 hover:text-slate-100 flex items-center gap-1.5"
               >
                 <FileUp className="w-3 h-3" />
-                <span>Upload Photo / Video</span>
+                <span>Open Photo / Video</span>
               </button>
             </div>
 
-            {/* View Mode + Zoom + Export */}
             <div className="flex items-center gap-2 shrink-0">
-              <div className="flex items-center p-0.5 rounded bg-[#0B0C10] border border-white/[0.07] text-[11px]">
+              <div className="flex items-center p-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px]">
                 {(
                   [
                     ["split", "Split", SplitSquareHorizontal],
-                    ["side_by_side", "Compare", Columns2],
-                    ["after", "After", Eye],
-                    ["before", "Original", EyeOff],
+                    ["side_by_side", "Side-by-Side", Columns2],
+                    ["after", "Graded", Eye],
+                    ["before", "Raw", EyeOff],
                   ] as const
                 ).map(([m, label, Icon]) => (
                   <button
                     key={m}
                     onClick={() => setViewMode(m)}
-                    className={`px-2 py-0.5 rounded flex items-center gap-1 transition-colors ${
-                      viewMode === m ? "bg-[#222631] text-white" : "text-slate-400 hover:text-slate-200"
+                    className={`px-2 py-0.5 rounded flex items-center gap-1 ${
+                      viewMode === m ? "bg-[#23262F] text-white" : "text-slate-400 hover:text-slate-200"
                     }`}
                   >
                     <Icon className="w-3 h-3" />
@@ -865,11 +958,11 @@ export default function App() {
                 ))}
               </div>
 
-              <div className="hidden xl:flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0B0C10] border border-white/[0.07] text-[11px] font-mono">
+              <div className="hidden xl:flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px] font-mono">
                 <button onClick={() => setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))} className="text-slate-400 hover:text-white">
                   <ZoomOut className="w-3 h-3" />
                 </button>
-                <button onClick={() => setZoom(1)} className="px-1 text-slate-300 hover:text-white" title="Reset Zoom">
+                <button onClick={() => setZoom(1)} className="px-1 text-slate-300 hover:text-white">
                   {Math.round(zoom * 100)}%
                 </button>
                 <button onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))} className="text-slate-400 hover:text-white">
@@ -879,7 +972,7 @@ export default function App() {
 
               <button
                 onClick={saveSnapshot}
-                className="px-2 py-1 rounded bg-[#191C24] hover:bg-[#232732] border border-white/[0.08] text-[11px] font-medium text-slate-200 flex items-center gap-1.5"
+                className="px-2 py-1 rounded bg-[#1B1D24] hover:bg-[#242731] border border-[#2E313D] text-[11px] text-slate-200 flex items-center gap-1"
                 title="Save PNG Snapshot (S)"
               >
                 <Download className="w-3 h-3" />
@@ -888,30 +981,29 @@ export default function App() {
 
               <button
                 onClick={toggleRecording}
-                className={`px-2 py-1 rounded border text-[11px] font-medium flex items-center gap-1.5 transition-colors ${
+                className={`px-2 py-1 rounded border text-[11px] flex items-center gap-1 ${
                   recording
-                    ? "bg-red-500/20 border-red-500/50 text-red-300 animate-pulse"
-                    : "bg-[#191C24] hover:bg-[#232732] border-white/[0.08] text-slate-200"
+                    ? "bg-red-500/20 border-red-500/50 text-red-300"
+                    : "bg-[#1B1D24] hover:bg-[#242731] border-[#2E313D] text-slate-200"
                 }`}
               >
                 <Video className="w-3 h-3" />
-                <span>{recording ? "Stop Rec" : "Record"}</span>
+                <span>{recording ? "Stop" : "Record"}</span>
               </button>
             </div>
           </div>
 
           {notice && (
-            <div className="px-3 py-1 bg-[#161922] border-b border-white/[0.07] text-[11px] text-slate-300 flex items-center justify-between">
+            <div className="px-3 py-1 bg-[#171920] border-b border-[#262832] text-[11px] text-slate-300 flex items-center justify-between">
               <span>{notice}</span>
               <button onClick={() => setNotice(null)} className="text-slate-500 hover:text-slate-200">
-                Dismiss
+                Close
               </button>
             </div>
           )}
 
-          {/* Canvas Container */}
+          {/* VIDEO CANVAS */}
           <div
-            ref={viewportRef}
             onPointerDown={(e) => {
               if (viewMode !== "split") return;
               draggingSplitRef.current = true;
@@ -938,106 +1030,99 @@ export default function App() {
               <canvas
                 ref={canvasRef}
                 onMouseMove={handleCanvasHover}
-                className="max-w-full max-h-[calc(100vh-14rem)] object-contain rounded-lg border border-white/[0.08] shadow-2xl bg-black"
+                className="max-w-full max-h-[calc(100vh-13rem)] object-contain rounded border border-[#262832] shadow-2xl bg-black"
               />
 
               {viewMode === "split" && (
                 <>
                   <div
-                    className="absolute top-0 bottom-0 w-0.5 bg-white/80 shadow-[0_0_8px_rgba(0,0,0,0.8)] pointer-events-none"
+                    className="absolute top-0 bottom-0 w-px bg-white/85 shadow-[0_0_6px_rgba(0,0,0,0.85)] pointer-events-none"
                     style={{ left: `${splitPos * 100}%` }}
                   >
-                    <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-[#13151B] border border-white/60 flex items-center justify-center shadow-lg">
-                      <SplitSquareHorizontal className="w-3.5 h-3.5 text-white" />
+                    <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-[#14151A] border border-white/75 flex items-center justify-center shadow">
+                      <SplitSquareHorizontal className="w-3 h-3 text-white" />
                     </div>
                   </div>
-                  <span className="absolute top-3 left-3 px-2 py-0.5 rounded bg-black/70 text-[10px] font-mono text-slate-200 pointer-events-none">
-                    Original
+                  <span className="absolute top-2.5 left-2.5 px-1.5 py-0.5 rounded bg-black/65 text-[10px] font-mono text-slate-300 pointer-events-none">
+                    RAW
                   </span>
-                  <span className="absolute top-3 right-3 px-2 py-0.5 rounded bg-black/70 text-[10px] font-mono text-emerald-300 pointer-events-none">
-                    Processed ({telemetry?.backend_name || activeBackend})
+                  <span className="absolute top-2.5 right-2.5 px-1.5 py-0.5 rounded bg-black/65 text-[10px] font-mono text-emerald-300 pointer-events-none">
+                    GRADED
                   </span>
                 </>
               )}
             </div>
 
-            {/* Compact Telemetry Corner Pill */}
+            {/* Restrained Telemetry Overlay */}
             {hudVisible && telemetry && (
-              <div className="absolute bottom-4 left-4 rounded-lg bg-[#13151B]/90 backdrop-blur-md border border-white/[0.09] px-3 py-2 shadow-xl pointer-events-none flex items-center gap-4 text-xs">
-                <div>
-                  <div className="text-[10px] text-slate-400">Speed</div>
-                  <div className="font-mono font-semibold tabular-nums text-emerald-400">
-                    {telemetry.fps.toFixed(1)} FPS
-                  </div>
+              <div className="absolute bottom-4 left-4 rounded-md bg-[#14151A]/90 backdrop-blur-md border border-[#2A2D37] px-3 py-1.5 shadow-lg pointer-events-none flex items-center gap-3.5 text-[11px]">
+                <div className="flex items-baseline gap-1.5">
+                  <span className="font-mono font-semibold tabular-nums text-emerald-400 text-sm">
+                    {telemetry.fps.toFixed(0)}
+                  </span>
+                  <span className="text-slate-400">FPS</span>
                 </div>
-                <div className="w-px h-6 bg-white/10" />
-                <div>
-                  <div className="text-[10px] text-slate-400">Frame Time</div>
-                  <div className="font-mono font-semibold tabular-nums text-slate-100">
-                    {telemetry.total_ms.toFixed(2)} ms
-                  </div>
+                <div className="w-px h-4 bg-[#2A2D37]" />
+                <div className="font-mono tabular-nums text-slate-200">
+                  {telemetry.total_ms.toFixed(2)} ms
                 </div>
-                <div className="w-px h-6 bg-white/10 hidden sm:block" />
-                <div className="hidden sm:block">
-                  <div className="text-[10px] text-slate-400">Source</div>
-                  <div className="text-slate-200 truncate max-w-[140px]">{sourceLabel}</div>
+                <div className="w-px h-4 bg-[#2A2D37] hidden sm:block" />
+                <div className="hidden sm:block font-mono tabular-nums text-slate-400">
+                  {telemetry.width}×{telemetry.height}
                 </div>
                 {loupe && (
                   <>
-                    <div className="w-px h-6 bg-white/10 hidden md:block" />
-                    <div className="hidden md:flex items-center gap-2 font-mono text-[11px]">
-                      <span className="w-3 h-3 rounded-sm border border-white/20" style={{ backgroundColor: loupe.hex }} />
-                      <span className="text-slate-300">
-                        ({loupe.x},{loupe.y}) {loupe.hex}
-                      </span>
+                    <div className="w-px h-4 bg-[#2A2D37] hidden md:block" />
+                    <div className="hidden md:flex items-center gap-1.5 font-mono text-[10px] text-slate-300">
+                      <span className="w-2.5 h-2.5 rounded-sm border border-white/25" style={{ backgroundColor: loupe.hex }} />
+                      <span>{loupe.hex}</span>
                     </div>
                   </>
                 )}
               </div>
             )}
 
-            {/* Playback + HUD toggle */}
-            <div className="absolute bottom-4 right-4 flex items-center gap-1 bg-[#13151B]/90 backdrop-blur-md border border-white/[0.09] rounded-lg p-1">
+            <div className="absolute bottom-4 right-4 flex items-center gap-1 bg-[#14151A]/90 backdrop-blur-md border border-[#2A2D37] rounded-md p-0.5">
               <button
                 onClick={togglePaused}
-                className="p-1.5 rounded hover:bg-white/10 text-slate-200"
+                className="p-1.5 rounded hover:bg-[#23262F] text-slate-200"
                 title="Play / Pause (Space)"
               >
                 {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
               </button>
               <button
                 onClick={() => setHudVisible((v) => !v)}
-                className={`p-1.5 rounded hover:bg-white/10 ${hudVisible ? "text-emerald-400" : "text-slate-400"}`}
-                title="Toggle Telemetry Overlay (H)"
+                className={`p-1.5 rounded hover:bg-[#23262F] ${hudVisible ? "text-emerald-400" : "text-slate-400"}`}
+                title="Toggle Overlay (H)"
               >
                 <Activity className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
-          {/* BOTTOM PROFILER, SCOPES & BENCHMARK DRAWER */}
-          <div className="shrink-0 bg-[#13151B] border-t border-white/[0.08]">
-            <div className="h-9 px-4 flex items-center justify-between">
+          {/* BOTTOM SCOPES & BENCHMARK DRAWER */}
+          <div className="shrink-0 bg-[#14151A] border-t border-[#262832]">
+            <div className="h-8 px-3 flex items-center justify-between">
               <button
                 onClick={() => setDrawerOpen((v) => !v)}
-                className="flex items-center gap-2 text-xs font-medium text-slate-300 hover:text-white"
+                className="flex items-center gap-2 text-[11px] font-medium text-slate-300 hover:text-white"
               >
                 <Activity className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Scopes, Hardware Telemetry &amp; Benchmarks</span>
-                {drawerOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+                {drawerOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
               </button>
 
               {drawerOpen && (
-                <div className="flex items-center gap-1 p-0.5 rounded bg-[#0B0C10] border border-white/[0.07] text-[11px]">
+                <div className="flex items-center gap-0.5 p-0.5 rounded bg-[#0D0E12] border border-[#262832] text-[11px]">
                   <button
                     onClick={() => setDrawerTab("scopes")}
-                    className={`px-2.5 py-0.5 rounded ${drawerTab === "scopes" ? "bg-[#222631] text-white" : "text-slate-400"}`}
+                    className={`px-2 py-0.5 rounded ${drawerTab === "scopes" ? "bg-[#23262F] text-white" : "text-slate-400"}`}
                   >
-                    Scopes &amp; Telemetry
+                    Scopes &amp; Timing
                   </button>
                   <button
                     onClick={() => setDrawerTab("benchmark")}
-                    className={`px-2.5 py-0.5 rounded ${drawerTab === "benchmark" ? "bg-[#222631] text-white" : "text-slate-400"}`}
+                    className={`px-2 py-0.5 rounded ${drawerTab === "benchmark" ? "bg-[#23262F] text-white" : "text-slate-400"}`}
                   >
                     Benchmark Table
                   </button>
@@ -1046,24 +1131,24 @@ export default function App() {
             </div>
 
             {drawerOpen && drawerTab === "scopes" && (
-              <div className="p-3 border-t border-white/[0.07] grid grid-cols-1 lg:grid-cols-3 gap-3 max-h-64 overflow-y-auto">
+              <div className="p-3 border-t border-[#262832] grid grid-cols-1 lg:grid-cols-3 gap-3 max-h-60 overflow-y-auto">
                 <Histogram data={telemetry?.histogram} />
 
-                <div className="rounded-lg bg-[#0B0C10] border border-white/[0.07] p-3 flex flex-col justify-between">
-                  <div className="flex items-center justify-between text-xs mb-2">
-                    <span className="font-medium text-slate-300">Pipeline Breakdown</span>
+                <div className="rounded-md bg-[#0D0E12] border border-[#262832] p-2.5 flex flex-col justify-between">
+                  <div className="flex items-center justify-between text-[11px] mb-1.5">
+                    <span className="font-medium text-slate-300">Pipeline Timing</span>
                     <span className="font-mono text-sky-400">
-                      {telemetry ? `${telemetry.bandwidth_gbps.toFixed(2)} GB/s` : "—"}
+                      {telemetry ? `${telemetry.bandwidth_gbps.toFixed(1)} GB/s` : "—"}
                     </span>
                   </div>
-                  <div className="h-2.5 w-full rounded-full overflow-hidden bg-[#191C24] flex mb-2">
-                    <div style={{ width: `${h2dPct}%` }} className="bg-sky-400" title="Host to Device" />
-                    <div style={{ width: `${kernPct}%` }} className="bg-emerald-400" title="Kernel Compute" />
-                    <div style={{ width: `${d2hPct}%` }} className="bg-indigo-400" title="Device to Host" />
+                  <div className="h-2 w-full rounded overflow-hidden bg-[#1D2029] flex mb-2">
+                    <div style={{ width: `${h2dPct}%` }} className="bg-sky-400" />
+                    <div style={{ width: `${kernPct}%` }} className="bg-emerald-400" />
+                    <div style={{ width: `${d2hPct}%` }} className="bg-indigo-400" />
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-[11px] font-mono tabular-nums">
                     <div>
-                      <div className="text-slate-500 text-[10px]">Upload (H2D)</div>
+                      <div className="text-slate-500 text-[10px]">Upload</div>
                       <div className="text-sky-300">{telemetry ? `${telemetry.h2d_ms.toFixed(2)} ms` : "—"}</div>
                     </div>
                     <div>
@@ -1071,7 +1156,7 @@ export default function App() {
                       <div className="text-emerald-300">{telemetry ? `${telemetry.kernel_ms.toFixed(2)} ms` : "—"}</div>
                     </div>
                     <div>
-                      <div className="text-slate-500 text-[10px]">Readback (D2H)</div>
+                      <div className="text-slate-500 text-[10px]">Readback</div>
                       <div className="text-indigo-300">{telemetry ? `${telemetry.d2h_ms.toFixed(2)} ms` : "—"}</div>
                     </div>
                   </div>
@@ -1094,50 +1179,50 @@ export default function App() {
             )}
 
             {drawerOpen && drawerTab === "benchmark" && (
-              <div className="p-3 border-t border-white/[0.07] space-y-2.5 max-h-64 overflow-y-auto">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-slate-400">
+              <div className="p-3 border-t border-[#262832] space-y-2 max-h-60 overflow-y-auto">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-400">
                     {benchResult
-                      ? `Measured ${benchResult.results.length} filter/backend runs`
-                      : "Run Benchmark to compare Naive C++, OpenCV, AVX2 SIMD, CUDA, and Vulkan."}
+                      ? `${benchResult.results.length} measurements completed`
+                      : "Click Benchmark in the top bar to compare all engines."}
                   </span>
                   {benchResult && (
                     <button
                       onClick={exportMarkdownReport}
-                      className="px-2.5 py-1 rounded bg-[#191C24] hover:bg-[#232732] border border-white/[0.08] text-xs font-medium flex items-center gap-1.5 text-emerald-300"
+                      className="px-2.5 py-1 rounded bg-[#1B1D24] hover:bg-[#23262F] border border-[#2E313D] text-[11px] flex items-center gap-1.5 text-emerald-300"
                     >
-                      {copiedReport ? <Copy className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
-                      <span>{copiedReport ? "Copied & Saved!" : "Export Markdown Report"}</span>
+                      {copiedReport ? <Copy className="w-3 h-3" /> : <Download className="w-3 h-3" />}
+                      <span>{copiedReport ? "Copied & Saved" : "Export Markdown"}</span>
                     </button>
                   )}
                 </div>
 
                 {benchResult && (
-                  <div className="overflow-x-auto rounded-lg border border-white/[0.07]">
-                    <table className="w-full text-left text-xs font-mono tabular-nums">
-                      <thead className="bg-[#0B0C10] text-slate-400">
+                  <div className="overflow-x-auto rounded border border-[#262832]">
+                    <table className="w-full text-left text-[11px] font-mono tabular-nums">
+                      <thead className="bg-[#0D0E12] text-slate-400">
                         <tr>
-                          <th className="px-3 py-1.5">Res</th>
-                          <th className="px-3 py-1.5">Filter</th>
-                          <th className="px-3 py-1.5">Backend</th>
-                          <th className="px-3 py-1.5 text-right">ms/frame</th>
-                          <th className="px-3 py-1.5 text-right">Kernel ms</th>
-                          <th className="px-3 py-1.5 text-right">GB/s</th>
-                          <th className="px-3 py-1.5 text-right">FPS</th>
-                          <th className="px-3 py-1.5 text-right">Speedup</th>
+                          <th className="px-2.5 py-1.5">Res</th>
+                          <th className="px-2.5 py-1.5">Filter</th>
+                          <th className="px-2.5 py-1.5">Engine</th>
+                          <th className="px-2.5 py-1.5 text-right">ms/frame</th>
+                          <th className="px-2.5 py-1.5 text-right">Kernel ms</th>
+                          <th className="px-2.5 py-1.5 text-right">GB/s</th>
+                          <th className="px-2.5 py-1.5 text-right">FPS</th>
+                          <th className="px-2.5 py-1.5 text-right">Speedup</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-white/[0.05]">
+                      <tbody className="divide-y divide-[#1E2029]">
                         {benchResult.results.map((r, i) => (
                           <tr key={i} className="hover:bg-white/[0.02]">
-                            <td className="px-3 py-1.5 text-slate-300">{r.resolution}</td>
-                            <td className="px-3 py-1.5 text-slate-200">{r.filter}</td>
-                            <td className="px-3 py-1.5 font-sans font-medium text-sky-300">{r.backend}</td>
-                            <td className="px-3 py-1.5 text-right">{r.ms_per_frame.toFixed(3)}</td>
-                            <td className="px-3 py-1.5 text-right">{r.kernel_ms.toFixed(3)}</td>
-                            <td className="px-3 py-1.5 text-right text-sky-300">{r.bandwidth_gbps.toFixed(2)}</td>
-                            <td className="px-3 py-1.5 text-right text-emerald-400 font-semibold">{r.fps.toFixed(1)}</td>
-                            <td className="px-3 py-1.5 text-right text-emerald-300">{r.speedup.toFixed(2)}x</td>
+                            <td className="px-2.5 py-1 text-slate-300">{r.resolution}</td>
+                            <td className="px-2.5 py-1 text-slate-200">{r.filter}</td>
+                            <td className="px-2.5 py-1 font-sans font-medium text-sky-300">{r.backend}</td>
+                            <td className="px-2.5 py-1 text-right">{r.ms_per_frame.toFixed(3)}</td>
+                            <td className="px-2.5 py-1 text-right">{r.kernel_ms.toFixed(3)}</td>
+                            <td className="px-2.5 py-1 text-right text-sky-300">{r.bandwidth_gbps.toFixed(2)}</td>
+                            <td className="px-2.5 py-1 text-right text-emerald-400 font-semibold">{r.fps.toFixed(1)}</td>
+                            <td className="px-2.5 py-1 text-right text-emerald-300">{r.speedup.toFixed(2)}x</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1149,120 +1234,218 @@ export default function App() {
           </div>
         </main>
 
-        {/* RIGHT INSPECTOR RAIL */}
+        {/* RIGHT INSPECTOR PANEL (344px, Tabbed Workstation Layout) */}
         {inspectorOpen && (
-          <aside className="w-[340px] xl:w-[376px] shrink-0 bg-[#13151B] border-l border-white/[0.08] flex flex-col overflow-hidden">
-            {/* Quick 1-Click Studio Looks */}
-            <div className="p-3 border-b border-white/[0.07] space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Quick Studio Looks
-                </span>
-                <span className="text-[10px] text-slate-500">1-Click Presets</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {STUDIO_LOOKS.map((look) => (
-                  <button
-                    key={look.id}
-                    onClick={() => applyStudioLook(look)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
-                      activeLook === look.id
-                        ? "bg-[#222631] border-emerald-500/50 text-emerald-300"
-                        : "bg-[#0B0C10] border-white/[0.07] text-slate-300 hover:border-white/20"
-                    }`}
-                  >
-                    {look.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="h-9 px-3 border-b border-white/[0.07] flex items-center justify-between">
-              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                <Layers className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Filter Pipeline</span>
-              </div>
-              <span className="text-[10px] text-slate-500">Drag or use arrows to reorder</span>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-              {stages.map((st, idx) => (
-                <div
-                  key={st.id}
-                  draggable
-                  onDragStart={() => setDragStageId(st.id)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => handleStageDrop(st.id)}
-                  className={`rounded-xl bg-[#0B0C10] border transition-colors p-3 space-y-2.5 ${
-                    st.enabled ? "border-white/[0.09]" : "border-white/[0.04] opacity-55"
+          <aside className="w-[344px] shrink-0 bg-[#14151A] border-l border-[#262832] flex flex-col overflow-hidden">
+            {/* Inspector Tabs */}
+            <div className="h-9 px-2 border-b border-[#262832] grid grid-cols-3 gap-1 items-center">
+              {(
+                [
+                  ["color", "Color & Looks", Sparkles],
+                  ["focus", "Blur & Detail", Sliders],
+                  ["pipeline", "Pipeline", Layers],
+                ] as const
+              ).map(([tab, label, Icon]) => (
+                <button
+                  key={tab}
+                  onClick={() => setInspectorTab(tab)}
+                  className={`py-1 rounded text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors ${
+                    inspectorTab === tab
+                      ? "bg-[#23262F] text-white"
+                      : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <GripVertical className="w-3.5 h-3.5 text-slate-600 cursor-grab shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-100 truncate">
-                          {st.type === "gaussian"
-                            ? "Background Blur"
-                            : st.type === "bilateral"
-                            ? "Skin & Noise Smoothing"
-                            : st.type === "color_grade"
-                            ? "Color, Lighting & LUTs"
-                            : "Sharpness & Vignette"}
+                  <Icon className="w-3 h-3" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-[#22242E]">
+              {/* TAB 1: COLOR & LOOKS */}
+              {inspectorTab === "color" && (
+                <>
+                  <section className="p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        One-Click Looks
+                      </span>
+                      <span className="text-[10px] text-slate-500">Click any preset</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {STUDIO_LOOKS.map((look) => (
+                        <button
+                          key={look.id}
+                          onClick={() => applyStudioLook(look)}
+                          className={`px-2.5 py-2 rounded-md border text-left transition-colors ${
+                            activeLook === look.id
+                              ? "bg-[#1E232D] border-emerald-500/60 text-white"
+                              : "bg-[#181A20] border-[#262832] text-slate-300 hover:border-[#363A47]"
+                          }`}
+                        >
+                          <div className="text-[11px] font-semibold">{look.label}</div>
+                          <div className="text-[10px] text-slate-500 truncate">{look.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+
+                  {colorStage && (
+                    <>
+                      <section className="p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            3D Film LUTs
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => lutInputRef.current?.click()}
+                              className="px-2 py-0.5 rounded bg-[#1B1D24] hover:bg-[#242731] border border-[#2E313D] text-[10px] text-slate-200 flex items-center gap-1"
+                            >
+                              <Film className="w-3 h-3" />
+                              <span>Load .cube</span>
+                            </button>
+                            <button
+                              onClick={() => updateStage(colorStage.id, { enabled: !colorStage.enabled })}
+                              className={`p-1 rounded ${colorStage.enabled ? "text-emerald-400" : "text-slate-500"}`}
+                              title="Toggle Color Grading"
+                            >
+                              {colorStage.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                            </button>
+                          </div>
                         </div>
-                        <div className="text-[10px] text-slate-500 truncate">
-                          {st.type === "gaussian"
-                            ? "Softens background around subject"
-                            : st.type === "bilateral"
-                            ? "Smooths noise while keeping edges crisp"
-                            : st.type === "color_grade"
-                            ? "Exposure, color balance & .cube 3D LUT"
-                            : "Detail crispness & lens edge shading"}
+
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {presets.map((p) => {
+                            const custom = customLuts.find((c) => c.id === p);
+                            const meta = LUT_PRESET_META[p] || {
+                              label: custom?.title || p,
+                              swatch: "linear-gradient(135deg, #22c55e, #38bdf8)",
+                            };
+                            const selected = colorStage.params.preset === p;
+                            return (
+                              <button
+                                key={p}
+                                onClick={() => updateStageParam(colorStage.id, "preset", p)}
+                                className={`flex items-center gap-2 px-2 py-1.5 rounded-md border text-left ${
+                                  selected
+                                    ? "bg-[#1E232D] border-emerald-500/60 text-white"
+                                    : "bg-[#181A20] border-[#262832] text-slate-300 hover:border-[#363A47]"
+                                }`}
+                              >
+                                <span className="w-3.5 h-3.5 rounded-sm shrink-0 border border-white/20" style={{ background: meta.swatch }} />
+                                <span className="text-[11px] truncate">{meta.label}</span>
+                              </button>
+                            );
+                          })}
                         </div>
+
+                        <SliderRow
+                          label="LUT Intensity"
+                          valueText={`${Math.round(Number(colorStage.params.intensity) * 100)}%`}
+                          value={Number(colorStage.params.intensity)}
+                          min={0}
+                          max={1}
+                          step={0.02}
+                          defaultVal={0.85}
+                          onChange={(v) => updateStageParam(colorStage.id, "intensity", v)}
+                        />
+                      </section>
+
+                      <section className="p-3.5 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            Light &amp; White Balance
+                          </span>
+                          <button
+                            onClick={() => resetStage(colorStage.id)}
+                            className="text-[10px] text-slate-500 hover:text-slate-200 flex items-center gap-1"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Reset</span>
+                          </button>
+                        </div>
+
+                        <SliderRow
+                          label="Exposure"
+                          valueText={`${Number(colorStage.params.exposure) >= 0 ? "+" : ""}${Number(colorStage.params.exposure).toFixed(2)} EV`}
+                          value={Number(colorStage.params.exposure)}
+                          min={-1.5}
+                          max={1.5}
+                          step={0.05}
+                          defaultVal={0}
+                          centerDetent
+                          onChange={(v) => updateStageParam(colorStage.id, "exposure", v)}
+                        />
+                        <SliderRow
+                          label="Contrast"
+                          valueText={`${Number(colorStage.params.contrast).toFixed(2)}×`}
+                          value={Number(colorStage.params.contrast)}
+                          min={0.6}
+                          max={1.4}
+                          step={0.02}
+                          defaultVal={1}
+                          onChange={(v) => updateStageParam(colorStage.id, "contrast", v)}
+                        />
+                        <SliderRow
+                          label="Saturation"
+                          valueText={`${Math.round(Number(colorStage.params.saturation ?? 1) * 100)}%`}
+                          value={Number(colorStage.params.saturation ?? 1)}
+                          min={0}
+                          max={2}
+                          step={0.05}
+                          defaultVal={1}
+                          centerDetent
+                          onChange={(v) => updateStageParam(colorStage.id, "saturation", v)}
+                        />
+                        <SliderRow
+                          label="Warmth (Temperature)"
+                          valueText={`${Number(colorStage.params.temperature ?? 0).toFixed(2)}`}
+                          value={Number(colorStage.params.temperature ?? 0)}
+                          min={-1}
+                          max={1}
+                          step={0.05}
+                          defaultVal={0}
+                          centerDetent
+                          onChange={(v) => updateStageParam(colorStage.id, "temperature", v)}
+                        />
+
+                        <label className="flex items-center justify-between pt-1 cursor-pointer">
+                          <span className="text-[11px] text-slate-300">ACES Filmic Tone Mapping</span>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(colorStage.params.aces_tonemap)}
+                            onChange={(e) => updateStageParam(colorStage.id, "aces_tonemap", e.target.checked)}
+                            className="accent-emerald-500 w-3.5 h-3.5"
+                          />
+                        </label>
+                      </section>
+                    </>
+                  )}
+                </>
+              )}
+
+              {/* TAB 2: BLUR & DETAIL */}
+              {inspectorTab === "focus" && (
+                <>
+                  {gaussStage && (
+                    <section className="p-3.5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-xs font-semibold text-slate-100">Background Blur</div>
+                          <div className="text-[10px] text-slate-500">Separable 2D Gaussian with mask</div>
+                        </div>
+                        <button
+                          onClick={() => updateStage(gaussStage.id, { enabled: !gaussStage.enabled })}
+                          className={`p-1 rounded ${gaussStage.enabled ? "text-emerald-400" : "text-slate-500"}`}
+                        >
+                          {gaussStage.enabled ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                        </button>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        onClick={() => moveStage(idx, -1)}
-                        disabled={idx === 0}
-                        className="p-1 rounded text-slate-500 hover:text-slate-200 disabled:opacity-30"
-                        title="Move up"
-                      >
-                        <ArrowUp className="w-3 h-3" />
-                      </button>
-                      <button
-                        onClick={() => moveStage(idx, 1)}
-                        disabled={idx === stages.length - 1}
-                        className="p-1 rounded text-slate-500 hover:text-slate-200 disabled:opacity-30"
-                        title="Move down"
-                      >
-                        <ArrowDown className="w-3 h-3" />
-                      </button>
-                      <button
-                        onClick={() => resetStage(st.id)}
-                        className="p-1 rounded text-slate-500 hover:text-slate-200"
-                        title="Reset filter"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                      </button>
-                      <button
-                        onClick={() => updateStage(st.id, { enabled: !st.enabled })}
-                        className={`p-1 rounded transition-colors ${
-                          st.enabled ? "bg-emerald-500/20 text-emerald-300" : "bg-white/5 text-slate-500"
-                        }`}
-                        title={st.enabled ? "Disable filter" : "Enable filter"}
-                      >
-                        {st.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {st.type === "gaussian" && (
-                    <div className="space-y-2.5 pt-1">
-                      <div>
-                        <div className="flex items-center justify-between text-[11px] mb-1">
-                          <span className="text-slate-400">Subject Cutout Mask</span>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-400">Subject Mask</span>
                           <button
                             onClick={() => {
                               const next = !showMaskOverlay;
@@ -1272,10 +1455,10 @@ export default function App() {
                             className={`text-[10px] px-1.5 py-0.5 rounded border ${
                               showMaskOverlay
                                 ? "bg-rose-500/20 border-rose-500/40 text-rose-300"
-                                : "bg-[#13151B] border-white/[0.08] text-slate-400 hover:text-slate-200"
+                                : "bg-[#181A20] border-[#262832] text-slate-400"
                             }`}
                           >
-                            {showMaskOverlay ? "Hide Mask" : "Show Mask"}
+                            {showMaskOverlay ? "Hide Overlay" : "Show Overlay"}
                           </button>
                         </div>
                         <div className="grid grid-cols-4 gap-1">
@@ -1295,8 +1478,8 @@ export default function App() {
                               }}
                               className={`py-1 rounded text-[10px] font-medium border ${
                                 maskMode === mode
-                                  ? "bg-[#222631] border-emerald-500/40 text-emerald-300"
-                                  : "bg-[#13151B] border-white/[0.06] text-slate-400 hover:text-slate-200"
+                                  ? "bg-[#23262F] border-emerald-500/50 text-white"
+                                  : "bg-[#181A20] border-[#262832] text-slate-400 hover:text-slate-200"
                               }`}
                             >
                               {label}
@@ -1306,274 +1489,196 @@ export default function App() {
                       </div>
 
                       {(maskMode === "portrait" || maskMode === "spotlight") && (
-                        <div>
-                          <div className="flex justify-between text-[11px] mb-1">
-                            <span className="text-slate-400">Cutout Size</span>
-                            <span className="font-mono text-slate-200">{Math.round(maskScale * 100)}%</span>
-                          </div>
-                          <input
-                            type="range"
-                            min={0.5}
-                            max={1.8}
-                            step={0.05}
-                            value={maskScale}
-                            onChange={(e) => {
-                              const val = Number(e.target.value);
-                              setMaskScale(val);
-                              pushConfig(activeBackend, resolution, paused, stages, maskMode, val, showMaskOverlay);
-                            }}
-                            className="w-full studio-slider"
-                          />
-                        </div>
+                        <SliderRow
+                          label="Cutout Size"
+                          valueText={`${Math.round(maskScale * 100)}%`}
+                          value={maskScale}
+                          min={0.5}
+                          max={1.8}
+                          step={0.05}
+                          defaultVal={1}
+                          onChange={(v) => {
+                            setMaskScale(v);
+                            pushConfig(activeBackend, resolution, paused, stages, maskMode, v, showMaskOverlay);
+                          }}
+                        />
                       )}
 
-                      <div>
-                        <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-slate-400">
-                            Blur Strength ({Number(st.params.radius) * 2 + 1}×{Number(st.params.radius) * 2 + 1})
-                          </span>
-                          <span className="font-mono text-emerald-300">{String(st.params.radius)} px</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={15}
-                          step={1}
-                          value={Number(st.params.radius)}
-                          onChange={(e) => updateStageParam(st.id, "radius", Number(e.target.value))}
-                          className="w-full studio-slider"
-                        />
-                      </div>
+                      <SliderRow
+                        label={`Blur Radius (${Number(gaussStage.params.radius) * 2 + 1}×${Number(gaussStage.params.radius) * 2 + 1})`}
+                        valueText={`${String(gaussStage.params.radius)} px`}
+                        value={Number(gaussStage.params.radius)}
+                        min={0}
+                        max={15}
+                        step={1}
+                        defaultVal={8}
+                        onChange={(v) => updateStageParam(gaussStage.id, "radius", v)}
+                      />
 
-                      <div>
-                        <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-slate-400">Blur Softness</span>
-                          <span className="font-mono text-slate-200">{Number(st.params.sigma).toFixed(1)}</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0.5}
-                          max={12}
-                          step={0.5}
-                          value={Number(st.params.sigma)}
-                          onChange={(e) => updateStageParam(st.id, "sigma", Number(e.target.value))}
-                          className="w-full studio-slider"
-                        />
-                      </div>
-                    </div>
+                      <SliderRow
+                        label="Blur Softness (Sigma)"
+                        valueText={Number(gaussStage.params.sigma).toFixed(1)}
+                        value={Number(gaussStage.params.sigma)}
+                        min={0.5}
+                        max={12}
+                        step={0.5}
+                        defaultVal={4}
+                        onChange={(v) => updateStageParam(gaussStage.id, "sigma", v)}
+                      />
+                    </section>
                   )}
 
-                  {st.type === "bilateral" && (
-                    <div className="space-y-2.5 pt-1">
-                      <div>
-                        <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-slate-400">Smoothing Area</span>
-                          <span className="font-mono text-emerald-300">{String(st.params.radius)} px</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={1}
-                          max={10}
-                          step={1}
-                          value={Number(st.params.radius)}
-                          onChange={(e) => updateStageParam(st.id, "radius", Number(e.target.value))}
-                          className="w-full studio-slider"
-                        />
-                      </div>
-                      <div>
-                        <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-slate-400">Smoothing Strength</span>
-                          <span className="font-mono text-slate-200">{Number(st.params.sigma_color).toFixed(0)}</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={5}
-                          max={80}
-                          step={1}
-                          value={Number(st.params.sigma_color)}
-                          onChange={(e) => updateStageParam(st.id, "sigma_color", Number(e.target.value))}
-                          className="w-full studio-slider"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {st.type === "color_grade" && (
-                    <div className="space-y-2.5 pt-1">
+                  {bilatStage && (
+                    <section className="p-3.5 space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-slate-400">Color Look (.cube LUT)</span>
+                        <div>
+                          <div className="text-xs font-semibold text-slate-100">Skin &amp; Noise Smoothing</div>
+                          <div className="text-[10px] text-slate-500">Edge-preserving bilateral filter</div>
+                        </div>
                         <button
-                          onClick={() => lutInputRef.current?.click()}
-                          className="px-2 py-0.5 rounded bg-[#191C24] hover:bg-[#232732] border border-white/[0.08] text-[10px] font-medium text-slate-200 flex items-center gap-1"
+                          onClick={() => updateStage(bilatStage.id, { enabled: !bilatStage.enabled })}
+                          className={`p-1 rounded ${bilatStage.enabled ? "text-emerald-400" : "text-slate-500"}`}
                         >
-                          <Film className="w-3 h-3 text-emerald-400" />
-                          <span>Load .cube</span>
+                          {bilatStage.enabled ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {presets.map((p) => {
-                          const custom = customLuts.find((c) => c.id === p);
-                          const meta = LUT_PRESET_META[p] || {
-                            label: custom?.title || p,
-                            swatch: "linear-gradient(135deg, #22c55e, #38bdf8)",
-                          };
-                          const selected = st.params.preset === p;
-                          return (
-                            <button
-                              key={p}
-                              onClick={() => updateStageParam(st.id, "preset", p)}
-                              className={`flex items-center gap-2 p-1.5 rounded-lg border text-left transition-colors ${
-                                selected
-                                  ? "bg-[#1B2320] border-emerald-500/50 text-emerald-200"
-                                  : "bg-[#13151B] border-white/[0.06] text-slate-300 hover:border-white/20"
-                              }`}
-                            >
-                              <span className="w-4 h-4 rounded shrink-0 border border-white/20" style={{ background: meta.swatch }} />
-                              <span className="text-[11px] font-medium truncate">{meta.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-slate-400">Look Intensity</span>
-                          <span className="font-mono text-emerald-300">
-                            {Math.round(Number(st.params.intensity) * 100)}%
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={1}
-                          step={0.02}
-                          value={Number(st.params.intensity)}
-                          onChange={(e) => updateStageParam(st.id, "intensity", Number(e.target.value))}
-                          className="w-full studio-slider"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <div className="flex justify-between text-[11px] mb-1">
-                            <span className="text-slate-400">Brightness</span>
-                            <span className="font-mono text-slate-200">{Number(st.params.exposure).toFixed(2)} EV</span>
-                          </div>
-                          <input
-                            type="range"
-                            min={-1.5}
-                            max={1.5}
-                            step={0.05}
-                            value={Number(st.params.exposure)}
-                            onChange={(e) => updateStageParam(st.id, "exposure", Number(e.target.value))}
-                            className="w-full studio-slider"
-                          />
-                        </div>
-                        <div>
-                          <div className="flex justify-between text-[11px] mb-1">
-                            <span className="text-slate-400">Contrast</span>
-                            <span className="font-mono text-slate-200">{Number(st.params.contrast).toFixed(2)}x</span>
-                          </div>
-                          <input
-                            type="range"
-                            min={0.6}
-                            max={1.4}
-                            step={0.02}
-                            value={Number(st.params.contrast)}
-                            onChange={(e) => updateStageParam(st.id, "contrast", Number(e.target.value))}
-                            className="w-full studio-slider"
-                          />
-                        </div>
-                        <div>
-                          <div className="flex justify-between text-[11px] mb-1">
-                            <span className="text-slate-400">Saturation</span>
-                            <span className="font-mono text-slate-200">{Math.round(Number(st.params.saturation ?? 1) * 100)}%</span>
-                          </div>
-                          <input
-                            type="range"
-                            min={0}
-                            max={2}
-                            step={0.05}
-                            value={Number(st.params.saturation ?? 1)}
-                            onChange={(e) => updateStageParam(st.id, "saturation", Number(e.target.value))}
-                            className="w-full studio-slider"
-                          />
-                        </div>
-                        <div>
-                          <div className="flex justify-between text-[11px] mb-1">
-                            <span className="text-slate-400">Warmth</span>
-                            <span className="font-mono text-slate-200">{Number(st.params.temperature ?? 0).toFixed(2)}</span>
-                          </div>
-                          <input
-                            type="range"
-                            min={-1}
-                            max={1}
-                            step={0.05}
-                            value={Number(st.params.temperature ?? 0)}
-                            onChange={(e) => updateStageParam(st.id, "temperature", Number(e.target.value))}
-                            className="w-full studio-slider"
-                          />
-                        </div>
-                      </div>
-
-                      <label className="flex items-center justify-between pt-1 cursor-pointer">
-                        <span className="text-[11px] text-slate-300">Film Tone Curve (ACES)</span>
-                        <input
-                          type="checkbox"
-                          checked={Boolean(st.params.aces_tonemap)}
-                          onChange={(e) => updateStageParam(st.id, "aces_tonemap", e.target.checked)}
-                          className="accent-emerald-500 w-3.5 h-3.5"
-                        />
-                      </label>
-                    </div>
+                      <SliderRow
+                        label="Smoothing Area"
+                        valueText={`${String(bilatStage.params.radius)} px`}
+                        value={Number(bilatStage.params.radius)}
+                        min={1}
+                        max={10}
+                        step={1}
+                        defaultVal={3}
+                        onChange={(v) => updateStageParam(bilatStage.id, "radius", v)}
+                      />
+                      <SliderRow
+                        label="Edge Threshold"
+                        valueText={Number(bilatStage.params.sigma_color).toFixed(0)}
+                        value={Number(bilatStage.params.sigma_color)}
+                        min={5}
+                        max={80}
+                        step={1}
+                        defaultVal={24}
+                        onChange={(v) => updateStageParam(bilatStage.id, "sigma_color", v)}
+                      />
+                    </section>
                   )}
 
-                  {st.type === "enhance" && (
-                    <div className="space-y-2.5 pt-1">
-                      <div>
-                        <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-slate-400">Detail Sharpen</span>
-                          <span className="font-mono text-emerald-300">
-                            {Math.round(Number(st.params.sharpen ?? 0) * 100)}%
-                          </span>
+                  {enhStage && (
+                    <section className="p-3.5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-xs font-semibold text-slate-100">Sharpness &amp; Vignette</div>
+                          <div className="text-[10px] text-slate-500">3×3 unsharp mask + radial lens falloff</div>
                         </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={1.5}
-                          step={0.05}
-                          value={Number(st.params.sharpen ?? 0)}
-                          onChange={(e) => updateStageParam(st.id, "sharpen", Number(e.target.value))}
-                          className="w-full studio-slider"
-                        />
+                        <button
+                          onClick={() => updateStage(enhStage.id, { enabled: !enhStage.enabled })}
+                          className={`p-1 rounded ${enhStage.enabled ? "text-emerald-400" : "text-slate-500"}`}
+                        >
+                          {enhStage.enabled ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                        </button>
                       </div>
-                      <div>
-                        <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-slate-400">Edge Vignette</span>
-                          <span className="font-mono text-slate-200">
-                            {Math.round(Number(st.params.vignette ?? 0) * 100)}%
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={1}
-                          step={0.05}
-                          value={Number(st.params.vignette ?? 0)}
-                          onChange={(e) => updateStageParam(st.id, "vignette", Number(e.target.value))}
-                          className="w-full studio-slider"
-                        />
-                      </div>
-                    </div>
+
+                      <SliderRow
+                        label="Detail Sharpen"
+                        valueText={`${Math.round(Number(enhStage.params.sharpen ?? 0) * 100)}%`}
+                        value={Number(enhStage.params.sharpen ?? 0)}
+                        min={0}
+                        max={1.5}
+                        step={0.05}
+                        defaultVal={0.25}
+                        onChange={(v) => updateStageParam(enhStage.id, "sharpen", v)}
+                      />
+                      <SliderRow
+                        label="Edge Vignette"
+                        valueText={`${Math.round(Number(enhStage.params.vignette ?? 0) * 100)}%`}
+                        value={Number(enhStage.params.vignette ?? 0)}
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        defaultVal={0.15}
+                        onChange={(v) => updateStageParam(enhStage.id, "vignette", v)}
+                      />
+                    </section>
                   )}
-                </div>
-              ))}
+                </>
+              )}
+
+              {/* TAB 3: PIPELINE ORDER */}
+              {inspectorTab === "pipeline" && (
+                <section className="p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] text-slate-400">Drag stages to change execution order</span>
+                    <button
+                      onClick={() => applyStudioLook(STUDIO_LOOKS[1])}
+                      className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset All</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {stages.map((st, idx) => (
+                      <div
+                        key={st.id}
+                        draggable
+                        onDragStart={() => setDragStageId(st.id)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => handleStageDrop(st.id)}
+                        className={`px-2.5 py-2 rounded-md border flex items-center justify-between gap-2 ${
+                          st.enabled
+                            ? "bg-[#181A20] border-[#262832] text-slate-100"
+                            : "bg-[#121318] border-[#1E2028] text-slate-500"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <GripVertical className="w-3.5 h-3.5 text-slate-600 cursor-grab shrink-0" />
+                          <span className="text-[11px] font-mono text-slate-500">{idx + 1}.</span>
+                          <span className="text-xs font-medium truncate">
+                            {st.type === "gaussian"
+                              ? "Background Blur"
+                              : st.type === "bilateral"
+                              ? "Skin & Noise Smoothing"
+                              : st.type === "color_grade"
+                              ? "Color & 3D LUT"
+                              : "Sharpness & Vignette"}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => moveStage(idx, -1)}
+                            disabled={idx === 0}
+                            className="p-1 rounded hover:bg-white/5 disabled:opacity-30"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            onClick={() => moveStage(idx, 1)}
+                            disabled={idx === stages.length - 1}
+                            className="p-1 rounded hover:bg-white/5 disabled:opacity-30"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                          <button
+                            onClick={() => updateStage(st.id, { enabled: !st.enabled })}
+                            className={`p-1 rounded ${st.enabled ? "text-emerald-400" : "text-slate-500"}`}
+                          >
+                            {st.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
             </div>
 
-            <div className="px-3 py-2 border-t border-white/[0.07] text-[10px] font-mono text-slate-500 flex items-center justify-between">
-              <span>Space: Pause · S: Snapshot</span>
-              <span>1-4: Engine · ?: Guide</span>
+            <div className="px-3 py-2 border-t border-[#262832] text-[10px] font-mono text-slate-500 flex items-center justify-between">
+              <span>Click value to reset slider</span>
+              <span>Space · 1-4 · S · ?</span>
             </div>
           </aside>
         )}
